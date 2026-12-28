@@ -24,15 +24,14 @@
 
     <main id="screen">
       <h1 id="title">Mapguesser League</h1>
-      <p id="intro">Loading…</p>
-      <table id="results" hidden>
-        <thead>
-          <tr><th>Spot</th><th>Distance</th><th>Time</th><th>Points</th></tr>
-        </thead>
-        <tbody></tbody>
-        <tfoot></tfoot>
-      </table>
-      <button id="play" type="button" hidden>Start</button>
+      <p id="intro" role="status">Loading…</p>
+      <a id="sign-in" class="button" href="/auth/login" hidden>Sign in with Google</a>
+      <button id="play" type="button" hidden></button>
+      <div id="tables"></div>
+      <p id="account" hidden>
+        <span id="player"></span>
+        <button id="sign-out" type="button" class="link">Sign out</button>
+      </p>
     </main>
 
     <script type="module" src="/game.js"></script>

@@ -74,8 +74,13 @@ button:disabled { cursor: default; }
   background: #f4f6f8;
 }
 #screen h1, #screen p { margin: 0; }
-#screen button { min-width: 180px; }
+.button, #play { min-width: 180px; padding: 12px 20px; font-size: 1rem; }
+.button { color: white; text-decoration: none; background: #1a56b0; border-radius: 6px; }
+.link { padding: 0; font: inherit; color: #1a56b0; text-decoration: underline; background: none; border: 0; }
+#tables { display: flex; flex-wrap: wrap; justify-content: center; align-items: start; gap: 24px 40px; max-width: 100%; }
+caption { padding-bottom: 4px; font-weight: 700; text-align: left; }
+tr.me { background: #e3ecf9; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
-th, td { padding: 8px 14px; text-align: right; border-bottom: 1px solid #d5dbe1; }
+th, td { padding: 8px 12px; text-align: right; border-bottom: 1px solid #d5dbe1; }
 th:first-child, td:first-child { text-align: left; }
 tfoot td { font-weight: 700; border-bottom: 0; }

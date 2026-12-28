@@ -1,4 +1,3 @@
-import { apiKey } from "/config.js";
 import { distanceKm } from "/scoring.js";
 
 const SEARCH_RADIUS_M = 1000;
@@ -14,9 +13,8 @@ const playButton = $("#play");
 const timer = $("#timer");
 
 let map, panorama, streetView, guessMarker, answerMarker, line;
-let settings;
+let home; // Latest home screen data, including the league home.
 let gameId = null;
-let results = [];
 let round = null; // { number, answer, pano, pin, deadline, phase }
 let countdown;
 
@@ -31,7 +29,11 @@ async function api(path, body) {
     body: body && JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
+  if (!response.ok) {
+    // Signed out, or the day closed: the home screen shows where things stand.
+    if (path !== "home" && [401, 410].includes(response.status)) showHome();
+    throw new Error(data.error);
+  }
   return data;
 }
 
@@ -82,10 +84,12 @@ async function playRound() {
   panorama.setVisible(false);
 
   try {
-    const { number, candidates } = await api(`games/${gameId}/round`);
-    $("#round").textContent = `Spot ${number} of ${settings.rounds}`;
+    const { number, candidates, total } = await api(`games/${gameId}/round`);
+    $("#total").textContent = `${formatPoints(total)} points`;
+    $("#round").textContent = `Spot ${number} of ${home.rounds}`;
     const spot = await findSpot(candidates);
-    await api(`games/${gameId}/start`, { number, candidate: spot.candidate });
+    // After a reload the clock of a started spot has kept running.
+    const { remainingMs } = await api(`games/${gameId}/start`, { number, candidate: spot.candidate });
 
     round = { number, ...spot, pin: null, phase: "guessing" };
     panorama.setPano(spot.pano);
@@ -96,24 +100,24 @@ async function playRound() {
     $("#to-start").disabled = false;
     statusLine.textContent = "Click the map to place your guess.";
     button.onclick = submit;
-    startCountdown();
+    startCountdown(remainingMs);
   } catch (error) {
     console.error(error);
     offerRetry("Could not load this spot.", playRound);
   }
 }
 
-function startCountdown() {
-  if (settings.secondsPerSpot === null) return;
-  round.deadline = Date.now() + settings.secondsPerSpot * 1000;
+function startCountdown(remainingMs) {
+  if (remainingMs === null) return;
+  round.deadline = Date.now() + remainingMs;
   const tick = () => {
     const seconds = Math.max(0, Math.ceil((round.deadline - Date.now()) / 1000));
     timer.textContent = seconds;
     timer.classList.toggle("urgent", seconds <= 10);
     if (seconds === 0) submit();
   };
-  tick();
   countdown = setInterval(tick, 200);
+  tick();
 }
 
 async function submit() {
@@ -127,10 +131,10 @@ async function submit() {
 
   try {
     const result = await api(`games/${gameId}/guess`, { number, pin, distance });
-    results.push({ ...result, distance });
     reveal(result, distance);
   } catch (error) {
     console.error(error);
+    if (!round) return; // Already back on the home screen.
     round.phase = "failed";
     offerRetry("Could not submit your guess.", submit);
   }
@@ -165,51 +169,156 @@ function reveal(result, distance) {
   else if (result.late) statusLine.textContent = "Submitted too late: 0 points";
   else statusLine.textContent = `${formatKm(distance)} away: ${formatPoints(result.score)} points`;
   button.textContent = result.finished ? "See results" : "Next spot";
-  button.onclick = result.finished ? showResults : playRound;
+  button.onclick = result.finished ? showHome : playRound;
   button.disabled = false;
 }
 
-function addRow(section, cells) {
-  const row = section.insertRow();
-  for (const cell of cells) row.insertCell().textContent = cell;
+function addTable(caption, headings, rows) {
+  const table = document.createElement("table");
+  table.createCaption().textContent = caption;
+  const head = table.createTHead().insertRow();
+  for (const heading of headings) {
+    const cell = document.createElement("th");
+    cell.textContent = heading;
+    head.append(cell);
+  }
+  const body = table.createTBody();
+  for (const { cells, me } of rows) {
+    const row = body.insertRow();
+    row.classList.toggle("me", Boolean(me));
+    for (const cell of cells) row.insertCell().textContent = cell;
+  }
+  $("#tables").append(table);
 }
 
-function showResults() {
-  const [body] = $("#results").tBodies;
-  const foot = $("#results").tFoot;
-  body.replaceChildren();
-  foot.replaceChildren();
-  results.forEach(({ distance, seconds, score }, i) => {
-    addRow(body, [i + 1, distance === null ? "No pin" : formatKm(distance), `${Math.round(seconds)} s`, formatPoints(score)]);
-  });
-  const time = results.reduce((sum, { seconds }) => sum + seconds, 0);
-  const total = results.at(-1).total;
-  addRow(foot, ["Total", "", `${Math.round(time)} s`, formatPoints(total)]);
+const isMe = ({ playerId }) => playerId === home.player.id;
+const formatSeconds = (seconds) => `${Math.round(seconds)} s`;
 
-  $("#title").textContent = `${formatPoints(total)} points`;
-  $("#intro").textContent = `Out of ${formatPoints(settings.rounds * 5000)}. New spots open at midnight.`;
-  $("#results").hidden = false;
-  playButton.textContent = "Play again";
+function showTables() {
+  $("#tables").replaceChildren();
+  if (home.status === "finished") {
+    addTable(
+      "Your spots today",
+      ["Spot", "Distance", "Time", "Points"],
+      home.results.map(({ number, distance, seconds, score }) => ({
+        cells: [number, distance === null ? "No pin" : formatKm(distance), formatSeconds(seconds), formatPoints(score)],
+      })),
+    );
+  }
+  const statusText = { finished: "Played", playing: "Playing", waiting: "Not yet" };
+  addTable(
+    "Today",
+    ["Player", "Time", "Points"],
+    home.today.map((entry) => ({
+      me: isMe(entry),
+      cells:
+        entry.total === undefined
+          ? [entry.name, "", statusText[entry.status]]
+          : [entry.name, formatSeconds(entry.seconds), formatPoints(entry.total)],
+    })),
+  );
+  if (home.lastDay) {
+    const date = new Date(home.lastDay.opensAt).toLocaleDateString("en-GB", {
+      timeZone: "Europe/Amsterdam",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+    });
+    addTable(
+      `Result of ${date}`,
+      ["Player", "Time", "Points"],
+      home.lastDay.ranking.map((entry) => ({
+        me: isMe(entry),
+        cells: [`${entry.winner ? "🏆 " : ""}${entry.name}`, formatSeconds(entry.seconds), formatPoints(entry.total)],
+      })),
+    );
+    addTable(
+      "Standings",
+      ["Player", "Wins", "Days", "Points"],
+      home.standings.map((entry) => ({
+        me: isMe(entry),
+        cells: [entry.name, entry.wins, entry.days, formatPoints(entry.points)],
+      })),
+    );
+  }
+}
+
+function introText() {
+  if (home.status === "finished") {
+    const total = home.results.reduce((sum, { score }) => sum + score, 0);
+    return `You scored ${formatPoints(total)} of ${formatPoints(home.rounds * 5000)} today. New spots open at midnight.`;
+  }
+  if (home.status === "playing") return "Your game has started. The clock of an open spot keeps running.";
+  const limit = home.secondsPerSpot === null ? "no time limit" : `${home.secondsPerSpot} seconds each`;
+  return `Today: ${home.rounds} spots on the ${home.map} map, ${limit}. You have one attempt.`;
+}
+
+async function showHome() {
+  clearInterval(countdown);
+  round = null;
+  panorama?.setVisible(false);
   hud.hidden = panel.hidden = true;
   screen.hidden = false;
-  panorama.setVisible(false);
+  try {
+    home = await api("home");
+  } catch (error) {
+    $("#tables").replaceChildren();
+    playButton.hidden = $("#account").hidden = true;
+    const signedOut = error.message === "Not signed in";
+    $("#sign-in").hidden = !signedOut;
+    $("#intro").textContent = signedOut
+      ? (signInErrors[new URLSearchParams(location.search).get("error")] ?? "Sign in to play.")
+      : "Could not load the league. Please reload the page.";
+    return;
+  }
+  history.replaceState(null, "", "/");
+  $("#title").textContent = home.league;
+  $("#intro").textContent = introText();
+  $("#sign-in").hidden = true;
+  playButton.hidden = home.status === "finished";
+  playButton.textContent = home.status === "playing" ? "Continue" : "Start";
+  $("#player").textContent = home.player.name;
+  $("#account").hidden = false;
+  showTables();
 }
+
+const signInErrors = {
+  "not-invited": "This Google account is not invited to the league.",
+  failed: "Signing in did not work. Please try again.",
+};
 
 async function startGame() {
   playButton.disabled = true;
   try {
+    // Loaded here and not earlier, because every map load counts towards the quota.
+    if (!map) {
+      await loadGoogleMaps();
+      createMaps();
+    }
     gameId = (await api("games", {})).id;
-    results = [];
-    $("#total").textContent = "0 points";
     screen.hidden = true;
     hud.hidden = panel.hidden = false;
     playRound();
   } catch (error) {
     console.error(error);
-    $("#intro").textContent = "Could not start a game. Please try again.";
+    $("#intro").textContent = "Could not start the game. Please try again.";
   } finally {
     playButton.disabled = false;
   }
+}
+
+function loadGoogleMaps() {
+  if (window.google?.maps?.Map) return;
+  return new Promise((resolve, reject) => {
+    window.onMapsLoaded = resolve;
+    const script = document.createElement("script");
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(home.mapsKey)}&v=weekly&loading=async&callback=onMapsLoaded`;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("Could not load Google Maps"));
+    };
+    document.head.append(script);
+  });
 }
 
 function createMaps() {
@@ -229,11 +338,11 @@ function createMaps() {
     motionTracking: false,
     motionTrackingControl: false,
     enableCloseButton: false,
-    clickToGo: settings.moving,
-    linksControl: settings.moving,
-    keyboardShortcuts: settings.moving && settings.zooming,
-    scrollwheel: settings.zooming,
-    zoomControl: settings.zooming,
+    clickToGo: home.moving,
+    linksControl: home.moving,
+    keyboardShortcuts: home.moving && home.zooming,
+    scrollwheel: home.zooming,
+    zoomControl: home.zooming,
     // Keep the controls away from the guess panel in the bottom right.
     panControlOptions: { position: google.maps.ControlPosition.LEFT_CENTER },
     zoomControlOptions: { position: google.maps.ControlPosition.LEFT_CENTER },
@@ -252,33 +361,20 @@ function createMaps() {
     button.disabled = false;
   });
   $("#to-start").addEventListener("click", () => round && panorama.setPano(round.pano));
-  playButton.addEventListener("click", startGame);
 }
 
-window.initGame = async () => {
-  try {
-    settings = await api("today");
-    createMaps();
-    const limit = settings.secondsPerSpot === null ? "no time limit" : `${settings.secondsPerSpot} seconds each`;
-    $("#title").textContent = settings.league;
-    $("#intro").textContent = `Today: ${settings.rounds} spots on the ${settings.map} map, ${limit}.`;
-    playButton.hidden = false;
-  } catch (error) {
-    console.error(error);
-    $("#intro").textContent = "Could not load today's game.";
-  }
+window.gm_authFailure = () => {
+  clearInterval(countdown);
+  round = null;
+  hud.hidden = panel.hidden = playButton.hidden = true;
+  screen.hidden = false;
+  $("#intro").textContent = "Google rejected the API key. Check billing and key restrictions.";
 };
 
-function showFatal(message) {
-  $("#intro").textContent = message;
-  playButton.hidden = true;
-  screen.hidden = false;
-}
+playButton.addEventListener("click", startGame);
+$("#sign-out").addEventListener("click", async () => {
+  await api("logout", {}).catch(console.error);
+  showHome();
+});
 
-window.gm_authFailure = () =>
-  showFatal("Google rejected the API key. Check billing and key restrictions.");
-
-const script = document.createElement("script");
-script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async&callback=initGame`;
-script.onerror = () => showFatal("Could not load Google Maps.");
-document.head.append(script);
+showHome();

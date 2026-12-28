@@ -1,30 +1,53 @@
 # mapguesser-league
 
-A private daily location-guessing league for friends. Current state: phase 2
-(five timed spots per day, the same for everyone, without player accounts yet).
+A private daily location-guessing league for friends: five timed Street View
+spots per day, the same for everyone, with one attempt, a daily winner and
+standings.
 
 ## Run in GitHub Codespaces
 
-1. On GitHub, open Settings > Codespaces > New secret. Name it `MAPS_API_KEY`,
-   paste the Google Maps key and give this repository access.
-2. Stop and restart the codespace so it picks up the secret.
+1. On GitHub, open Settings > Codespaces and add these secrets, with access for
+   this repository:
+
+   | Secret | Value |
+   | --- | --- |
+   | `MAPS_API_KEY` | Google Maps key |
+   | `GOOGLE_CLIENT_ID` | OAuth client ID |
+   | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
+   | `ALLOWED_EMAILS` | Google addresses of the players, separated by commas |
+
+2. Stop and restart the codespace so it picks up new or changed secrets.
 3. Install Bun once per codespace: `npm install -g bun`.
-4. Run `bun run start`.
-5. Open port 3000 from the pop-up or the Ports tab. Keep the port private.
+4. Run `bun install`, then `bun run start`.
+5. Open the address it prints. Keep the port private.
 
-The runtime is [Bun](https://bun.sh); the app uses no packages. Run `bun test`
-for the scoring tests.
+Run `bun test` for the tests.
 
-## Google Cloud key settings
+## Google Cloud settings
 
-- API restriction: Maps JavaScript API only.
-- Website restriction: the address of your forwarded port, followed by `/*`.
-- Set daily quotas and a budget alert.
+- Maps key: Maps JavaScript API only, limited to the app's address followed by
+  `/*`, with daily quotas and a budget alert.
+- OAuth client: type "Web application". The server prints the redirect URI to
+  enter when it starts.
 
-Never commit the key to this repository.
+Never commit keys, secrets or email addresses to this repository.
+
+## Other settings
+
+| Variable | Use |
+| --- | --- |
+| `BASE_URL` | Public address of the app, needed outside Codespaces |
+| `PORT` | Port to listen on, 3000 by default |
+| `DATA_DIR` | Folder for the database, `data` by default |
 
 ## Game data
 
-The server keeps the league settings, daily spots and guesses in `data/league.db`
-(SQLite, not in Git). Delete that file and restart the server to start over with
-the defaults from `src/league.js`. Places per map are listed in `src/maps.js`.
+The server keeps players, league settings, daily spots and guesses in
+`data/league.db` (SQLite, not in Git). Delete that file and restart the server
+to start over with the defaults from `src/league.js`. Places per map are listed
+in `src/maps.js`.
+
+## Dependency
+
+`openid-client` handles Google sign-in. Everything else is plain Bun and
+browser JavaScript.
