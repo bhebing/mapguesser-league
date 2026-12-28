@@ -1,38 +1,52 @@
 import { apiKey } from "/config.js";
+import { MAPS, pointNear } from "/maps.js";
 import { distanceKm, scoreFor } from "/scoring.js";
 
-// Rough boxes [south, west, north, east] around areas with good Street View coverage.
-const REGIONS = [
-  [36, -9, 60, 25], // Europe
-  [30, -122, 48, -71], // United States
-  [-34, -58, -10, -40], // Brazil and surroundings
-  [31, 130, 43, 142], // Japan
-  [-38, 115, -20, 153], // Australia
-  [-34, 17, -23, 31], // Southern Africa
-  [6, 98, 19, 108], // South-East Asia
-];
+// How far from a listed place a round may start.
+const SPREAD_KM = 3;
 
 const statusLine = document.querySelector("#status");
 const button = document.querySelector("#action");
+const mapSelect = document.querySelector("#map-select");
+
+for (const [id, { name }] of Object.entries(MAPS)) {
+  mapSelect.add(new Option(name, id));
+}
+
+// Places already played in this tab, so they do not repeat until all are used.
+const played = new Set();
+
+function pickPlace(places) {
+  let fresh = places.filter((place) => !played.has(place.join()));
+  if (fresh.length === 0) {
+    places.forEach((place) => played.delete(place.join()));
+    fresh = places;
+  }
+  const place = fresh[Math.floor(Math.random() * fresh.length)];
+  played.add(place.join());
+  return place;
+}
 
 let map, panorama, streetView;
 let answer = null;
+let roundNumber = 0;
+let scaleKm;
 let guess = null;
 let revealed = false;
 let guessMarker, answerMarker, line;
 
 const between = (min, max) => min + Math.random() * (max - min);
 
-async function findLocation(attempts = 20) {
+async function findLocation(places, attempts = 10) {
   for (let i = 0; i < attempts; i++) {
-    const [south, west, north, east] = REGIONS[Math.floor(Math.random() * REGIONS.length)];
     try {
       const { data } = await streetView.getPanorama({
-        location: { lat: between(south, north), lng: between(west, east) },
-        radius: 50000,
+        location: pointNear(pickPlace(places), SPREAD_KM),
+        radius: 1000,
         sources: [google.maps.StreetViewSource.GOOGLE],
       });
-      return data.location;
+      // Skip isolated panoramas where the player cannot move.
+      if (data.links?.length) return data.location;
     } catch {
       // No imagery near this point; try another one.
     }
@@ -51,9 +65,16 @@ async function newRound() {
   line.setMap(null);
   map.setCenter({ lat: 20, lng: 0 });
   map.setZoom(1);
+  // A newer round (after switching maps) makes older ones stop.
+  const round = ++roundNumber;
+  const selected = MAPS[mapSelect.value];
+  scaleKm = selected.scaleKm;
+  answer = null;
+  panorama.setVisible(false);
 
   try {
-    const location = await findLocation();
+    const location = await findLocation(selected.places);
+    if (round !== roundNumber) return;
     answer = location.latLng.toJSON();
     panorama.setPano(location.pano);
     panorama.setPov({ heading: between(0, 360), pitch: 0 });
@@ -61,11 +82,11 @@ async function newRound() {
     panorama.setVisible(true);
     statusLine.textContent = "Click the map to place your guess.";
   } catch (error) {
+    if (round !== roundNumber) return;
     console.error(error);
     statusLine.textContent = "Could not load a location.";
     button.textContent = "Try again";
     button.disabled = false;
-    answer = null;
   }
 }
 
@@ -82,7 +103,7 @@ function reveal() {
   bounds.extend(answer);
   map.fitBounds(bounds);
 
-  statusLine.textContent = `${Math.round(km).toLocaleString("en")} km away: ${scoreFor(km)} points`;
+  statusLine.textContent = `${Math.round(km).toLocaleString("en")} km away: ${scoreFor(km, scaleKm)} points`;
   button.textContent = "Next location";
 }
 
@@ -123,6 +144,9 @@ window.initGame = () => {
     if (revealed || !answer) newRound();
     else reveal();
   });
+
+  mapSelect.addEventListener("change", newRound);
+  mapSelect.disabled = false;
 
   newRound();
 };

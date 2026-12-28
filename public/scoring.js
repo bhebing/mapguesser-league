@@ -14,6 +14,6 @@ export function distanceKm(a, b) {
   return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-export function scoreFor(km) {
-  return Math.round(MAX_SCORE * Math.exp(-km / WORLD_SCALE_KM));
+export function scoreFor(km, scaleKm = WORLD_SCALE_KM) {
+  return Math.round(MAX_SCORE * Math.exp(-km / scaleKm));
 }

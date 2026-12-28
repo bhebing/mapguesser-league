@@ -11,6 +11,7 @@ const FILES = {
   "/style.css": ["style.css", "text/css"],
   "/game.js": ["game.js", "text/javascript"],
   "/scoring.js": ["scoring.js", "text/javascript"],
+  "/maps.js": ["maps.js", "text/javascript"],
 };
 
 function reply(body, type, status = 200) {
