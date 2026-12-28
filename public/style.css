@@ -1,4 +1,5 @@
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; height: 100dvh; overflow: hidden; font-family: system-ui, sans-serif; }
 /* Google Maps forces position: relative on this element, so size it explicitly. */
 #panorama { width: 100%; height: 100dvh; }
@@ -23,9 +24,8 @@ aside {
   opacity: 0.85;
   transition: width 0.15s, height 0.15s, opacity 0.15s;
 }
-/* Expanded after a guess, while choosing a map, and on hover (mouse) or tap (touch). */
-aside.revealed,
-aside:has(select:focus) { width: 640px; height: 480px; opacity: 1; }
+/* Expanded after a guess, and on hover (mouse) or tap (touch). */
+aside.revealed { width: 640px; height: 480px; opacity: 1; }
 @media (hover: hover) {
   aside:hover { width: 640px; height: 480px; opacity: 1; }
 }
@@ -37,3 +37,45 @@ aside:has(select:focus) { width: 640px; height: 480px; opacity: 1; }
 #status { margin: 0; text-align: center; font-size: 0.9rem; }
 button { padding: 10px; font-size: 1rem; cursor: pointer; }
 button:disabled { cursor: default; }
+
+#hud {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  translate: -50%;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px 6px 16px;
+  color: white;
+  background: rgb(20 24 32 / 85%);
+  border-radius: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#timer { min-width: 3ch; font-size: 1.4rem; font-weight: 700; text-align: center; }
+#timer.urgent { color: #ff8a80; }
+#hud button { padding: 6px 10px; font-size: 0.85rem; }
+
+#screen {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 16px;
+  padding: 24px;
+  overflow: auto;
+  text-align: center;
+  background: #f4f6f8;
+}
+#screen h1, #screen p { margin: 0; }
+#screen button { min-width: 180px; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 14px; text-align: right; border-bottom: 1px solid #d5dbe1; }
+th:first-child, td:first-child { text-align: left; }
+tfoot td { font-weight: 700; border-bottom: 0; }

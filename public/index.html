@@ -8,12 +8,33 @@
   </head>
   <body>
     <div id="panorama"></div>
-    <aside>
-      <label>Map <select id="map-select" disabled></select></label>
+
+    <header id="hud" hidden>
+      <span id="round"></span>
+      <span id="timer" role="timer"></span>
+      <span id="total"></span>
+      <button id="to-start" type="button">Back to start</button>
+    </header>
+
+    <aside hidden>
       <div id="map"></div>
-      <p id="status" role="status">Loading…</p>
+      <p id="status" role="status"></p>
       <button id="action" type="button" disabled>Guess</button>
     </aside>
+
+    <main id="screen">
+      <h1 id="title">Mapguesser League</h1>
+      <p id="intro">Loading…</p>
+      <table id="results" hidden>
+        <thead>
+          <tr><th>Spot</th><th>Distance</th><th>Time</th><th>Points</th></tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot></tfoot>
+      </table>
+      <button id="play" type="button" hidden>Start</button>
+    </main>
+
     <script type="module" src="/game.js"></script>
   </body>
 </html>

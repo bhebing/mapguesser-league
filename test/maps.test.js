@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
-import { MAPS, pointNear } from "../public/maps.js";
+import { MAPS, pointNear } from "../src/maps.js";
 import { distanceKm, scoreFor } from "../public/scoring.js";
 
 test("every map has enough unique, valid places", () => {
   for (const { places } of Object.values(MAPS)) {
-    expect(places.length).toBeGreaterThanOrEqual(25);
+    expect(places.length).toBeGreaterThanOrEqual(30);
     expect(new Set(places.map(String)).size).toBe(places.length);
     for (const [lat, lng] of places) {
       expect(Math.abs(lat)).toBeLessThan(90);

@@ -1,7 +1,7 @@
 # mapguesser-league
 
-A private daily location-guessing league for friends. Current state: phase 1
-(one Street View location, a guess map and a score).
+A private daily location-guessing league for friends. Current state: phase 2
+(five timed spots per day, the same for everyone, without player accounts yet).
 
 ## Run in GitHub Codespaces
 
@@ -22,3 +22,9 @@ for the scoring tests.
 - Set daily quotas and a budget alert.
 
 Never commit the key to this repository.
+
+## Game data
+
+The server keeps the league settings, daily spots and guesses in `data/league.db`
+(SQLite, not in Git). Delete that file and restart the server to start over with
+the defaults from `src/league.js`. Places per map are listed in `src/maps.js`.
