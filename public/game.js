@@ -8,6 +8,7 @@ const SPREAD_KM = 3;
 const statusLine = document.querySelector("#status");
 const button = document.querySelector("#action");
 const mapSelect = document.querySelector("#map-select");
+const panel = document.querySelector("aside");
 
 for (const [id, { name }] of Object.entries(MAPS)) {
   mapSelect.add(new Option(name, id));
@@ -56,6 +57,7 @@ async function findLocation(places, attempts = 10) {
 
 async function newRound() {
   revealed = false;
+  panel.classList.remove("revealed");
   guess = null;
   button.disabled = true;
   button.textContent = "Guess";
@@ -92,6 +94,7 @@ async function newRound() {
 
 function reveal() {
   revealed = true;
+  panel.classList.add("revealed");
   const km = distanceKm(guess, answer);
   answerMarker.setPosition(answer);
   answerMarker.setMap(map);
@@ -101,7 +104,8 @@ function reveal() {
   const bounds = new google.maps.LatLngBounds();
   bounds.extend(guess);
   bounds.extend(answer);
-  map.fitBounds(bounds);
+  // Wait for the panel to finish growing so both pins fit.
+  setTimeout(() => revealed && map.fitBounds(bounds), 200);
 
   statusLine.textContent = `${Math.round(km).toLocaleString("en")} km away: ${scoreFor(km, scaleKm)} points`;
   button.textContent = "Next location";
@@ -125,6 +129,9 @@ window.initGame = () => {
     motionTracking: false,
     motionTrackingControl: false,
     enableCloseButton: false,
+    // Keep the controls away from the guess panel in the bottom right.
+    panControlOptions: { position: google.maps.ControlPosition.LEFT_CENTER },
+    zoomControlOptions: { position: google.maps.ControlPosition.LEFT_CENTER },
     visible: false,
   });
   streetView = new google.maps.StreetViewService();

@@ -1,12 +1,38 @@
 * { box-sizing: border-box; }
-body { margin: 0; height: 100dvh; display: flex; font-family: system-ui, sans-serif; }
-#panorama { flex: 2; min-width: 0; }
-aside { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
-#map { flex: 1; }
-#status { margin: 0; text-align: center; }
-button { padding: 12px; font-size: 1rem; cursor: pointer; }
-button:disabled { cursor: default; }
-@media (max-width: 700px) {
-  body { flex-direction: column; }
-  #panorama { flex: 1; }
+body { margin: 0; height: 100dvh; overflow: hidden; font-family: system-ui, sans-serif; }
+#panorama { position: fixed; inset: 0; }
+
+/* Picture-in-picture guess panel. It stays clear of the Google attribution below. */
+aside {
+  position: fixed;
+  right: 12px;
+  bottom: 28px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 260px;
+  height: 250px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 40px);
+  padding: 8px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 40%);
+  opacity: 0.85;
+  transition: width 0.15s, height 0.15s, opacity 0.15s;
 }
+/* Expanded after a guess, while choosing a map, and on hover (mouse) or tap (touch). */
+aside.revealed,
+aside:has(select:focus) { width: 640px; height: 480px; opacity: 1; }
+@media (hover: hover) {
+  aside:hover { width: 640px; height: 480px; opacity: 1; }
+}
+@media (hover: none) {
+  aside:focus-within { width: 640px; height: 480px; opacity: 1; }
+}
+
+#map { flex: 1; min-height: 0; }
+#status { margin: 0; text-align: center; font-size: 0.9rem; }
+button { padding: 10px; font-size: 1rem; cursor: pointer; }
+button:disabled { cursor: default; }
