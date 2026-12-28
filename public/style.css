@@ -1,6 +1,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; height: 100dvh; overflow: hidden; font-family: system-ui, sans-serif; }
-#panorama { position: fixed; inset: 0; }
+/* Google Maps forces position: relative on this element, so size it explicitly. */
+#panorama { width: 100%; height: 100dvh; }
 
 /* Picture-in-picture guess panel. It stays clear of the Google attribution below. */
 aside {
