@@ -1,0 +1,12 @@
+* { box-sizing: border-box; }
+body { margin: 0; height: 100dvh; display: flex; font-family: system-ui, sans-serif; }
+#panorama { flex: 2; min-width: 0; }
+aside { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+#map { flex: 1; }
+#status { margin: 0; text-align: center; }
+button { padding: 12px; font-size: 1rem; cursor: pointer; }
+button:disabled { cursor: default; }
+@media (max-width: 700px) {
+  body { flex-direction: column; }
+  #panorama { flex: 1; }
+}
