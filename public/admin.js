@@ -2,6 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const intro = $("#intro");
 const form = $("#add");
 const input = $("#email");
+const restartStatus = $("#restart-status");
 
 const formatDate = (ms) =>
   new Date(ms).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
@@ -47,7 +48,7 @@ function show({ members }) {
     return tr;
   });
   $("#members tbody").replaceChildren(...rows);
-  $("#members").hidden = form.hidden = false;
+  $("#members").hidden = form.hidden = $("#today").hidden = false;
   intro.textContent = `${members.length} ${members.length === 1 ? "person has" : "people have"} access.`;
 }
 
@@ -60,6 +61,21 @@ async function removeMember(member) {
     intro.textContent = error.message;
   }
 }
+
+$("#restart").addEventListener("click", async (event) => {
+  const message = "Restart today? Everyone's games of today are deleted and new spots are drawn.";
+  if (!confirm(message)) return;
+  event.target.disabled = true;
+  try {
+    const { games } = await api("today/restart", {});
+    const removed = games === 1 ? "1 game" : `${games} games`;
+    restartStatus.textContent = `Today was restarted: ${removed} removed and new spots drawn.`;
+  } catch (error) {
+    restartStatus.textContent = error.message;
+  } finally {
+    event.target.disabled = false;
+  }
+});
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();

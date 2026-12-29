@@ -211,3 +211,25 @@ test("places are not repeated within a week", () => {
     clock += DAY;
   }
 });
+
+test("restarting today gives everyone new spots and a new attempt, and keeps earlier days", () => {
+  play(anna, { seconds: 30 });
+  clock += DAY;
+  play(anna);
+  const { id } = league.openGame(ben);
+  const before = league.currentRound(ben, id).candidates;
+  start(ben, id);
+
+  expect(league.restartToday()).toEqual({ games: 2 });
+  expect(league.home(anna)).toMatchObject({ status: "new", results: [] });
+  expect(() => league.currentRound(ben, id)).toThrow("Unknown game");
+  const again = league.openGame(ben).id;
+  expect(again).not.toBe(id);
+  expect(league.currentRound(ben, again).candidates).not.toEqual(before);
+  expect(league.home(anna).lastDay.ranking).toHaveLength(1);
+  expect(league.home(anna).standings[0]).toMatchObject({ name: "anna", wins: 1, days: 1 });
+
+  expect(play(anna, { seconds: 20 })).toMatchObject({ total: 25_000, finished: true });
+  expect(league.restartToday()).toEqual({ games: 2 });
+  expect(league.restartToday()).toEqual({ games: 0 });
+});

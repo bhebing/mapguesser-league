@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Players · Mapguesser League</title>
+    <title>Admin · Mapguesser League</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <main id="screen">
-      <h1>Players</h1>
+      <h1>Admin</h1>
       <p id="intro" role="status">Loading…</p>
       <form id="add" hidden>
         <label for="email">Invite a Google address</label>
@@ -21,6 +21,12 @@
         </thead>
         <tbody></tbody>
       </table>
+      <section id="today" hidden>
+        <h2>Today</h2>
+        <p>Restarting throws away today's spots and everyone's games of today, and draws new spots. Everyone can then play today again. Earlier days and the standings stay. A new day still starts at midnight.</p>
+        <button id="restart" type="button">Restart today</button>
+        <p id="restart-status" role="status"></p>
+      </section>
       <a href="/">Back to the league</a>
     </main>
     <script type="module" src="/admin.js"></script>

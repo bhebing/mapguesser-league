@@ -51,6 +51,8 @@ service again.
 Admins are set with `ADMIN_EMAILS` and always have access. They invite and
 remove the other players at `/admin`, linked from the home screen. Removing a
 player ends their access right away; their past games stay in the standings.
+"Restart today" on the same page throws away today's spots and games and draws
+new ones, so everyone can play today again. A new day still starts at midnight.
 
 `ALLOWED_EMAILS`, the former allow list, is still read once: while no players
 have been invited yet, its addresses are added. After that it can be removed.

@@ -269,6 +269,23 @@ export function createLeague(db, now = Date.now) {
       };
     },
 
+    /**
+     * Throws away today's spots and games and draws new spots, so everyone can
+     * play today again. Earlier days stay. Returns how many games were removed.
+     */
+    restartToday() {
+      return db.transaction(() => {
+        const { id } = today();
+        const games = db.query("SELECT COUNT(*) AS n FROM game WHERE day_id = ?").get(id).n;
+        db.query("DELETE FROM guess WHERE game_id IN (SELECT id FROM game WHERE day_id = ?)").run(id);
+        db.query("DELETE FROM game WHERE day_id = ?").run(id);
+        db.query("DELETE FROM round WHERE day_id = ?").run(id);
+        db.query("DELETE FROM day WHERE id = ?").run(id);
+        today();
+        return { games };
+      })();
+    },
+
     /** Starts today's game, or returns the one already started. */
     openGame(playerId) {
       const day = today();

@@ -122,6 +122,7 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
           return { members: players.members() };
         }),
       },
+      "/api/today/restart": { POST: admin(() => league.restartToday()) },
       "/api/games": { POST: api(({ player }) => league.openGame(player.id)) },
       "/api/games/:id/round": { GET: api(({ player, id }) => league.currentRound(player.id, id)) },
       "/api/games/:id/start": {

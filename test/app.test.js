@@ -145,8 +145,20 @@ test("only admins can see or change the players", async () => {
     expect((await visit(`${base}/api/members`, cookie)).status).toBe(status);
     expect((await post("/api/members", cookie, { email: "eve@example.com" })).status).toBe(status);
     expect((await post("/api/members/remove", cookie, { email: "ben@example.com" })).status).toBe(status);
+    expect((await post("/api/today/restart", cookie)).status).toBe(status);
   }
   expect(players.members().map((m) => m.email)).toEqual(["anna@example.com", "ben@example.com"]);
   const anna = (await signIn(ANNA)).cookie;
   expect((await post("/api/members", anna, {}, "text/plain")).status).toBe(415);
+});
+
+test("an admin can restart today, after which an old game is gone", async () => {
+  const anna = (await signIn(ANNA)).cookie;
+  const ben = (await signIn(BEN)).cookie;
+  const { id } = await (await post("/api/games", ben)).json();
+  const restart = await post("/api/today/restart", anna);
+  expect(restart.status).toBe(200);
+  expect((await restart.json()).games).toBeGreaterThanOrEqual(1);
+  expect((await visit(`${base}/api/games/${id}/round`, ben)).status).toBe(404);
+  expect((await (await visit(`${base}/api/home`, ben)).json()).status).toBe("new");
 });

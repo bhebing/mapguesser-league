@@ -30,8 +30,9 @@ async function api(path, body) {
   });
   const data = await response.json();
   if (!response.ok) {
-    // Signed out, or the day closed: the home screen shows where things stand.
-    if (path !== "home" && [401, 410].includes(response.status)) showHome();
+    // Signed out, the day closed, or an admin restarted it (the game is gone):
+    // the home screen shows where things stand.
+    if (path !== "home" && [401, 404, 410].includes(response.status)) showHome();
     throw new Error(data.error);
   }
   return data;
