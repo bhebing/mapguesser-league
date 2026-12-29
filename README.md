@@ -47,6 +47,11 @@ The server keeps players, league settings, daily spots and guesses in
 to start over with the defaults from `src/league.js`. Places per map are listed
 in `src/maps.js`.
 
+To change the schema, append a function to `MIGRATIONS` in `src/db.js` that
+upgrades the data in place, with a test in `test/db.test.js`. Never edit one
+that has been deployed. Before upgrading, the server saves a copy next to the
+database, e.g. `league.db.before-v3`.
+
 ## Dependency
 
 `openid-client` handles Google sign-in. Everything else is plain Bun and

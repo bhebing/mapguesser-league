@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
+import { existsSync } from "node:fs";
 
-const VERSION = 2;
+/** Databases older than this hold only anonymous test games and are started over. */
+const BASELINE = 2;
 
 const SCHEMA = `
   CREATE TABLE player (
@@ -58,20 +60,51 @@ const SCHEMA = `
   );
 `;
 
-export function openDatabase(path) {
+/**
+ * Changes after the baseline schema, oldest first. Entry i takes a database
+ * from version BASELINE + i to BASELINE + i + 1 and must keep existing rows.
+ * Only ever append: never edit or remove an entry that has been deployed.
+ */
+export const MIGRATIONS = [];
+
+export function openDatabase(path, migrations = MIGRATIONS) {
   const db = new Database(path, { create: true, strict: true });
-  const { user_version: version } = db.query("PRAGMA user_version").get();
-  if (version > VERSION) throw new Error(`Database version ${version} is newer than this app`);
-  if (version < VERSION) {
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA busy_timeout = 5000");
+  migrate(db, path, migrations);
+  db.exec("PRAGMA foreign_keys = ON");
+  return db;
+}
+
+function migrate(db, path, migrations) {
+  const latest = BASELINE + migrations.length;
+  let { user_version: version } = db.query("PRAGMA user_version").get();
+  if (version > latest) throw new Error(`Database version ${version} is newer than this app`);
+  if (version === latest) return;
+
+  if (version < BASELINE) {
     db.transaction(() => {
-      // Before version 2 there were only anonymous test games, which do not count.
       for (const table of ["guess", "game", "round", "day", "league"]) {
         db.exec(`DROP TABLE IF EXISTS ${table}`);
       }
       db.exec(SCHEMA);
-      db.exec(`PRAGMA user_version = ${VERSION}`);
+      db.exec(`PRAGMA user_version = ${BASELINE}`);
+    })();
+    version = BASELINE;
+  } else if (path !== ":memory:" && !existsSync(`${path}.before-v${latest}`)) {
+    // A copy from before the upgrade, to go back to if a migration turns out wrong.
+    // An existing copy is from before an earlier failed attempt, so it is kept.
+    db.query("VACUUM INTO ?").run(`${path}.before-v${latest}`);
+  }
+
+  // Off while migrating, so a table can be rebuilt; checked before each commit.
+  db.exec("PRAGMA foreign_keys = OFF");
+  for (; version < latest; version++) {
+    db.transaction(() => {
+      migrations[version - BASELINE](db);
+      const broken = db.query("PRAGMA foreign_key_check").all();
+      if (broken.length > 0) throw new Error(`Migration to version ${version + 1} broke ${broken.length} references`);
+      db.exec(`PRAGMA user_version = ${version + 1}`);
     })();
   }
-  db.exec("PRAGMA foreign_keys = ON");
-  return db;
 }
