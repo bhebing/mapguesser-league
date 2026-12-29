@@ -6,6 +6,8 @@ const LOGIN_SECONDS = 600;
 // Fixed list of public files, read in at build time, so no request reaches the disk.
 const FILES = {
   "/": [publicFile("index.html"), "text/html"],
+  "/admin": [publicFile("admin.html"), "text/html"],
+  "/admin.js": [publicFile("admin.js"), "text/javascript"],
   "/style.css": [publicFile("style.css"), "text/css"],
   "/game.js": [publicFile("game.js"), "text/javascript"],
   "/scoring.js": [publicFile("scoring.js"), "text/javascript"],
@@ -58,6 +60,13 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
     }
   };
 
+  /** Like api, for admins only. */
+  const admin = (action) =>
+    api((input) => {
+      if (!input.player.admin) throw new GameError(403, "Admins only");
+      return action(input);
+    });
+
   async function login(request) {
     try {
       const { url, checks } = await auth.start();
@@ -99,6 +108,19 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
       "/api/home": {
         // The Maps key is visible in the browser anyway; restrict it in Google Cloud.
         GET: api(({ player }) => ({ player, mapsKey, ...league.home(player.id) })),
+      },
+      "/api/members": {
+        GET: admin(() => ({ members: players.members() })),
+        POST: admin(({ body }) => {
+          players.addMember(body.email);
+          return { members: players.members() };
+        }),
+      },
+      "/api/members/remove": {
+        POST: admin(({ body }) => {
+          players.removeMember(body.email);
+          return { members: players.members() };
+        }),
       },
       "/api/games": { POST: api(({ player }) => league.openGame(player.id)) },
       "/api/games/:id/round": { GET: api(({ player, id }) => league.currentRound(player.id, id)) },

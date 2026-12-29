@@ -65,7 +65,14 @@ const SCHEMA = `
  * from version BASELINE + i to BASELINE + i + 1 and must keep existing rows.
  * Only ever append: never edit or remove an entry that has been deployed.
  */
-export const MIGRATIONS = [];
+export const MIGRATIONS = [
+  // 3: invited players, managed on the admin page instead of in ALLOWED_EMAILS.
+  (db) =>
+    db.exec(`CREATE TABLE member (
+      email TEXT PRIMARY KEY,
+      added_at INTEGER NOT NULL
+    )`),
+];
 
 export function openDatabase(path, migrations = MIGRATIONS) {
   const db = new Database(path, { create: true, strict: true });

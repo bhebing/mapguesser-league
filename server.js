@@ -5,7 +5,7 @@ import { openDatabase } from "./src/db.js";
 import { createLeague } from "./src/league.js";
 import { createPlayers } from "./src/players.js";
 
-const REQUIRED = ["MAPS_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ALLOWED_EMAILS"];
+const REQUIRED = ["MAPS_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMIN_EMAILS"];
 const missing = REQUIRED.filter((name) => !Bun.env[name]?.trim());
 if (missing.length > 0) {
   console.error(`Not set: ${missing.join(", ")}. See README.md.`);
@@ -28,13 +28,18 @@ const redirectUri = `${baseUrl}/auth/callback`;
 const dataDir = Bun.env.DATA_DIR || "data";
 mkdirSync(dataDir, { recursive: true });
 const db = openDatabase(`${dataDir}/league.db`);
+const players = createPlayers(db, Bun.env.ADMIN_EMAILS.split(","));
+if (Bun.env.ALLOWED_EMAILS) {
+  const count = players.importMembers(Bun.env.ALLOWED_EMAILS.split(","));
+  if (count > 0) console.log(`Imported ${count} players from ALLOWED_EMAILS; that setting can now be removed.`);
+}
 
 Bun.serve({
   port,
   hostname: Bun.env.HOST || "0.0.0.0",
   ...createApp({
     league: createLeague(db),
-    players: createPlayers(db, Bun.env.ALLOWED_EMAILS.split(",")),
+    players,
     auth: createAuth({
       clientId: Bun.env.GOOGLE_CLIENT_ID.trim(),
       clientSecret: Bun.env.GOOGLE_CLIENT_SECRET.trim(),

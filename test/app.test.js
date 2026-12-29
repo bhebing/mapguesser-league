@@ -8,7 +8,7 @@ import { startIdentityProvider } from "./helpers.js";
 const ANNA = { sub: "1", email: "Anna@example.com", name: "Anna" };
 const user = { current: ANNA };
 const handler = { fetch: () => new Response() };
-let provider, server, base;
+let provider, server, base, players;
 
 beforeAll(async () => {
   provider = await startIdentityProvider(user);
@@ -16,10 +16,12 @@ beforeAll(async () => {
   server = Bun.serve({ port: 0, ...handler });
   base = `http://localhost:${server.port}`;
   const db = openDatabase(":memory:");
+  players = createPlayers(db, [" anna@example.com "]);
+  players.addMember("ben@example.com");
   server.reload(
     createApp({
       league: createLeague(db),
-      players: createPlayers(db, [" anna@example.com ", "ben@example.com"]),
+      players,
       auth: provider.authFor(base),
       mapsKey: "maps-key",
       baseUrl: base,
@@ -110,4 +112,41 @@ test("requests from other sites and for other files are refused", async () => {
   expect((await post("/api/logout", cookie, {}, "text/plain")).status).toBe(415);
   expect((await visit(`${base}/api/home`, cookie)).status).toBe(200);
   expect((await visit(`${base}/src/db.js`, cookie)).status).toBe(404);
+});
+
+const BEN = { sub: "2", email: "ben@example.com", name: "Ben" };
+const CAS = { sub: "3", email: "cas@example.com", name: "Cas" };
+
+test("an admin can invite and remove players", async () => {
+  const anna = (await signIn(ANNA)).cookie;
+  expect((await (await visit(`${base}/api/home`, anna)).json()).player.admin).toBe(true);
+  expect((await visit(`${base}/admin`)).status).toBe(200);
+
+  expect((await signIn(CAS)).response.headers.get("Location")).toBe("/?error=not-invited");
+  const added = await post("/api/members", anna, { email: "Cas@example.com" });
+  expect((await added.json()).members.map((m) => m.email)).toContain("cas@example.com");
+  const cas = (await signIn(CAS)).cookie;
+  expect((await visit(`${base}/api/home`, cas)).status).toBe(200);
+
+  expect((await post("/api/members", anna, { email: "cas@example.com" })).status).toBe(409);
+  expect((await post("/api/members", anna, { email: "nonsense" })).status).toBe(400);
+  expect((await post("/api/members/remove", anna, { email: "anna@example.com" })).status).toBe(400);
+
+  const removed = await post("/api/members/remove", anna, { email: "cas@example.com" });
+  expect((await removed.json()).members.map((m) => m.email)).not.toContain("cas@example.com");
+  expect((await visit(`${base}/api/home`, cas)).status).toBe(401);
+});
+
+test("only admins can see or change the players", async () => {
+  const ben = (await signIn(BEN)).cookie;
+  expect((await (await visit(`${base}/api/home`, ben)).json()).player.admin).toBe(false);
+  for (const cookie of [ben, "", "session=abc"]) {
+    const status = cookie === ben ? 403 : 401;
+    expect((await visit(`${base}/api/members`, cookie)).status).toBe(status);
+    expect((await post("/api/members", cookie, { email: "eve@example.com" })).status).toBe(status);
+    expect((await post("/api/members/remove", cookie, { email: "ben@example.com" })).status).toBe(status);
+  }
+  expect(players.members().map((m) => m.email)).toEqual(["anna@example.com", "ben@example.com"]);
+  const anna = (await signIn(ANNA)).cookie;
+  expect((await post("/api/members", anna, {}, "text/plain")).status).toBe(415);
 });

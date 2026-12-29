@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Players · Mapguesser League</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main id="screen">
+      <h1>Players</h1>
+      <p id="intro" role="status">Loading…</p>
+      <form id="add" hidden>
+        <label for="email">Invite a Google address</label>
+        <input id="email" type="email" required autocomplete="off" placeholder="name@gmail.com" />
+        <button type="submit">Invite</button>
+      </form>
+      <table id="members" hidden>
+        <thead>
+          <tr><th>Email</th><th>Name</th><th>Invited</th><th></th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+      <a href="/">Back to the league</a>
+    </main>
+    <script type="module" src="/admin.js"></script>
+  </body>
+</html>

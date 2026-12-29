@@ -278,6 +278,7 @@ async function showHome() {
   playButton.hidden = home.status === "finished";
   playButton.textContent = home.status === "playing" ? "Continue" : "Start";
   $("#player").textContent = home.player.name;
+  $("#admin").hidden = !home.player.admin;
   $("#account").hidden = false;
   showTables();
 }

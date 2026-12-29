@@ -14,7 +14,7 @@ standings.
    | `MAPS_API_KEY` | Google Maps key |
    | `GOOGLE_CLIENT_ID` | OAuth client ID |
    | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
-   | `ALLOWED_EMAILS` | Google addresses of the players, separated by commas |
+   | `ADMIN_EMAILS` | Google addresses of the admins, separated by commas |
 
 2. Stop and restart the codespace so it picks up new or changed secrets.
 3. Install Bun once per codespace: `npm install -g bun`.
@@ -45,6 +45,15 @@ Logs: `sudo journalctl -u mapguesser-league` (and `-u mapguesser-backup`).
 To restore a backup: stop the service, download and unzip the copy, replace
 `league.db` (remove `league.db-wal` and `league.db-shm`), and start the
 service again.
+
+## Players
+
+Admins are set with `ADMIN_EMAILS` and always have access. They invite and
+remove the other players at `/admin`, linked from the home screen. Removing a
+player ends their access right away; their past games stay in the standings.
+
+`ALLOWED_EMAILS`, the former allow list, is still read once: while no players
+have been invited yet, its addresses are added. After that it can be removed.
 
 ## Google Cloud settings
 
