@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "bun server.js",
+    "build": "bun build --compile --minify --sourcemap --target=bun-linux-x64-baseline server.js --outfile dist/mapguesser-league",
     "test": "bun test"
   },
   "dependencies": {

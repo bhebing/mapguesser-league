@@ -24,12 +24,14 @@ function publicUrl() {
 
 const baseUrl = publicUrl();
 const redirectUri = `${baseUrl}/auth/callback`;
-const dataDir = Bun.env.DATA_DIR || `${import.meta.dir}/data`;
+// Relative to the working directory, since a compiled binary has no source folder.
+const dataDir = Bun.env.DATA_DIR || "data";
 mkdirSync(dataDir, { recursive: true });
 const db = openDatabase(`${dataDir}/league.db`);
 
 Bun.serve({
   port,
+  hostname: Bun.env.HOST || "0.0.0.0",
   ...createApp({
     league: createLeague(db),
     players: createPlayers(db, Bun.env.ALLOWED_EMAILS.split(",")),

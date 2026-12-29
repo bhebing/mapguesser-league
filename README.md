@@ -38,6 +38,7 @@ Never commit keys, secrets or email addresses to this repository.
 | --- | --- |
 | `BASE_URL` | Public address of the app, needed outside Codespaces |
 | `PORT` | Port to listen on, 3000 by default |
+| `HOST` | Address to listen on, all addresses by default |
 | `DATA_DIR` | Folder for the database, `data` by default |
 
 ## Game data

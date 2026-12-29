@@ -1,13 +1,14 @@
 import { GameError } from "./league.js";
+import { publicFile } from "./embed.js" with { type: "macro" };
 
 const LOGIN_SECONDS = 600;
 
-// Fixed list of public files, so no request can reach anything else on disk.
+// Fixed list of public files, read in at build time, so no request reaches the disk.
 const FILES = {
-  "/": ["index.html", "text/html"],
-  "/style.css": ["style.css", "text/css"],
-  "/game.js": ["game.js", "text/javascript"],
-  "/scoring.js": ["scoring.js", "text/javascript"],
+  "/": [publicFile("index.html"), "text/html"],
+  "/style.css": [publicFile("style.css"), "text/css"],
+  "/game.js": [publicFile("game.js"), "text/javascript"],
+  "/scoring.js": [publicFile("scoring.js"), "text/javascript"],
 };
 
 const HEADERS = {
@@ -112,8 +113,8 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
       const { pathname } = new URL(request.url);
       if (request.method !== "GET") return reply("Method not allowed", "text/plain", 405);
       if (!Object.hasOwn(FILES, pathname)) return reply("Not found", "text/plain", 404);
-      const [file, type] = FILES[pathname];
-      return reply(Bun.file(new URL(`../public/${file}`, import.meta.url)), type);
+      const [text, type] = FILES[pathname];
+      return reply(text, type);
     },
   };
 }
