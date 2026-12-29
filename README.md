@@ -23,6 +23,29 @@ standings.
 
 Run `bun test` for the tests.
 
+## Run on a server
+
+The league runs at https://map-league.klaproosnet.nl on an AWS Lightsail
+server (Debian, x86_64) as one compiled binary behind Caddy, which handles
+HTTPS. Files are in `deploy/`.
+
+- `bun run build` compiles `dist/mapguesser-league`, with the public files
+  inside it.
+- `deploy/deploy.sh --setup` prepares the server once: Caddy, SQLite, the
+  `mapguesser-league` service and a nightly backup timer. Then fill in the
+  secrets on the server with `sudoedit /etc/mapguesser-league/env` and
+  `sudoedit /etc/mapguesser-league/backup.env`.
+- `deploy/deploy.sh` runs the tests, builds and rolls out the committed
+  version. It refuses to run with uncommitted changes.
+
+On the server the database is `/var/lib/mapguesser-league/league.db`. Each
+night it is copied to the S3 backup bucket, where copies are kept for 30 days.
+Logs: `sudo journalctl -u mapguesser-league` (and `-u mapguesser-backup`).
+
+To restore a backup: stop the service, download and unzip the copy, replace
+`league.db` (remove `league.db-wal` and `league.db-shm`), and start the
+service again.
+
 ## Google Cloud settings
 
 - Maps key: Maps JavaScript API only, limited to the app's address followed by
