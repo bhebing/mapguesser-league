@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { createApp } from "./src/app.js";
 import { createAuth } from "./src/auth.js";
 import { openDatabase } from "./src/db.js";
-import { createLeague } from "./src/league.js";
+import { createLeagues } from "./src/league.js";
 import { createPlayers } from "./src/players.js";
 
 const REQUIRED = ["MAPS_API_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMIN_EMAILS"];
@@ -14,15 +14,8 @@ if (missing.length > 0) {
 
 const port = Number(Bun.env.PORT) || 3000;
 
-/** The address players use. Codespaces provides its own; elsewhere set BASE_URL. */
-function publicUrl() {
-  const { BASE_URL, CODESPACE_NAME, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: domain } = Bun.env;
-  if (BASE_URL) return new URL(BASE_URL).origin;
-  if (CODESPACE_NAME && domain) return `https://${CODESPACE_NAME}-${port}.${domain}`;
-  return `http://localhost:${port}`;
-}
-
-const baseUrl = publicUrl();
+/** The address players use; set BASE_URL anywhere but on your own machine. */
+const baseUrl = Bun.env.BASE_URL ? new URL(Bun.env.BASE_URL).origin : `http://localhost:${port}`;
 const redirectUri = `${baseUrl}/auth/callback`;
 // Relative to the working directory, since a compiled binary has no source folder.
 const dataDir = Bun.env.DATA_DIR || "data";
@@ -38,7 +31,8 @@ Bun.serve({
   port,
   hostname: Bun.env.HOST || "0.0.0.0",
   ...createApp({
-    league: createLeague(db),
+    // For trying leagues out locally: round 1 opens at once instead of at midnight.
+    leagues: createLeagues(db, { startNow: Bun.env.START_ROUNDS_NOW === "1" }),
     players,
     auth: createAuth({
       clientId: Bun.env.GOOGLE_CLIENT_ID.trim(),

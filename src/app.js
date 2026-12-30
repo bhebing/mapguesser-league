@@ -1,4 +1,4 @@
-import { GameError } from "./league.js";
+import { GameError, MAP_CHOICES } from "./league.js";
 import { publicFile } from "./embed.js" with { type: "macro" };
 
 const LOGIN_SECONDS = 600;
@@ -9,7 +9,9 @@ const FILES = {
   "/admin": [publicFile("admin.html"), "text/html"],
   "/admin.js": [publicFile("admin.js"), "text/javascript"],
   "/style.css": [publicFile("style.css"), "text/css"],
-  "/game.js": [publicFile("game.js"), "text/javascript"],
+  "/main.js": [publicFile("main.js"), "text/javascript"],
+  "/play.js": [publicFile("play.js"), "text/javascript"],
+  "/ui.js": [publicFile("ui.js"), "text/javascript"],
   "/scoring.js": [publicFile("scoring.js"), "text/javascript"],
 };
 
@@ -26,8 +28,11 @@ const json = (value, status) => reply(JSON.stringify(value), "application/json",
 const redirect = (location) =>
   new Response(null, { status: 302, headers: { ...HEADERS, Location: location } });
 
+/** League ids in paths are whole numbers; anything else matches no league. */
+const leagueId = ({ id }) => (/^[1-9][0-9]{0,9}$/.test(id) ? Number(id) : null);
+
 /** Request handling, as options for Bun.serve. */
-export function createApp({ league, players, auth, mapsKey, baseUrl }) {
+export function createApp({ leagues, players, auth, mapsKey, baseUrl }) {
   const secure = baseUrl.startsWith("https:");
   // The __Host- prefix makes browsers refuse a cookie set by another subdomain.
   const prefix = secure ? "__Host-" : "";
@@ -52,7 +57,7 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
         body = await request.json().catch(() => null);
         if (body === null || typeof body !== "object") throw new GameError(400, "Invalid JSON");
       }
-      return json(action({ player, id: request.params.id, body, request }));
+      return json(action({ player, params: request.params, body, request }));
     } catch (error) {
       if (error instanceof GameError) return json({ error: error.message }, error.status);
       console.error(error);
@@ -107,7 +112,7 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
       },
       "/api/home": {
         // The Maps key is visible in the browser anyway; restrict it in Google Cloud.
-        GET: api(({ player }) => ({ player, mapsKey, ...league.home(player.id) })),
+        GET: api(({ player }) => ({ player, mapsKey, maps: MAP_CHOICES, ...leagues.list(player.id) })),
       },
       "/api/members": {
         GET: admin(() => ({ members: players.members() })),
@@ -122,14 +127,36 @@ export function createApp({ league, players, auth, mapsKey, baseUrl }) {
           return { members: players.members() };
         }),
       },
-      "/api/today/restart": { POST: admin(() => league.restartToday()) },
-      "/api/games": { POST: api(({ player }) => league.openGame(player.id)) },
-      "/api/games/:id/round": { GET: api(({ player, id }) => league.currentRound(player.id, id)) },
+      "/api/admin/leagues": { GET: admin(() => ({ leagues: leagues.all() })) },
+
+      "/api/leagues": { POST: api(({ player, body }) => leagues.create(player, body)) },
+      "/api/leagues/:id": {
+        GET: api(({ player, params }) => leagues.view(player, leagueId(params))),
+        POST: api(({ player, params, body }) => leagues.update(player, leagueId(params), body)),
+      },
+      "/api/leagues/:id/start": { POST: api(({ player, params }) => leagues.start(player, leagueId(params))) },
+      "/api/leagues/:id/delete": { POST: api(({ player, params }) => leagues.remove(player, leagueId(params))) },
+      "/api/leagues/:id/code": {
+        POST: api(({ player, params }) => leagues.newJoinCode(player, leagueId(params))),
+      },
+      "/api/leagues/:id/members/remove": {
+        POST: api(({ player, params, body }) => leagues.removeMember(player, leagueId(params), body.playerId)),
+      },
+      "/api/leagues/:id/restart": {
+        POST: api(({ player, params }) => leagues.restartRound(player, leagueId(params))),
+      },
+      "/api/leagues/:id/games": { POST: api(({ player, params }) => leagues.openGame(player, leagueId(params))) },
+      "/api/join/:code": {
+        GET: api(({ player, params }) => leagues.invitation(player, params.code)),
+        POST: api(({ player, params }) => leagues.join(player, params.code)),
+      },
+
+      "/api/games/:id/spot": { GET: api(({ player, params }) => leagues.currentSpot(player.id, params.id)) },
       "/api/games/:id/start": {
-        POST: api(({ player, id, body }) => league.startRound(player.id, id, body)),
+        POST: api(({ player, params, body }) => leagues.startSpot(player.id, params.id, body)),
       },
       "/api/games/:id/guess": {
-        POST: api(({ player, id, body }) => league.submitGuess(player.id, id, body)),
+        POST: api(({ player, params, body }) => leagues.submitGuess(player.id, params.id, body)),
       },
     },
     fetch(request) {

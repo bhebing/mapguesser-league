@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { distanceKm } from "../public/scoring.js";
 import { openDatabase } from "../src/db.js";
-import { createLeague, dayWindow } from "../src/league.js";
+import { createLeagues, dayWindow, roundWindows } from "../src/league.js";
 import { createPlayers } from "../src/players.js";
 
 const HOUR = 3_600_000;
@@ -9,35 +9,45 @@ const DAY = 24 * HOUR;
 const NOON = Date.parse("2026-12-28T12:00:00+01:00");
 const MIDNIGHT = Date.parse("2026-12-29T00:00:00+01:00");
 const FAR = { lat: 0, lng: 0 };
-let clock, league, anna, ben;
+let clock, leagues, anna, ben, cas, admin;
 
 beforeEach(() => {
   clock = NOON;
   const db = openDatabase(":memory:");
-  league = createLeague(db, () => clock);
-  const emails = ["anna@example.com", "ben@example.com"];
+  leagues = createLeagues(db, { now: () => clock });
+  const emails = ["anna", "ben", "cas", "root"].map((name) => `${name}@example.com`);
   const players = createPlayers(db, emails, () => clock);
-  [anna, ben] = emails.map((email, i) => {
-    const claims = { sub: String(i), email, email_verified: true, name: email.split("@")[0] };
-    return players.fromSession(players.signIn(claims).token).id;
+  [anna, ben, cas, admin] = ["anna", "ben", "cas", "root"].map((name, i) => {
+    const claims = { sub: String(i), email: `${name}@example.com`, email_verified: true, name };
+    const { id } = players.fromSession(players.signIn(claims).token);
+    return { id, admin: name === "root" };
   });
 });
 
-function start(player, id) {
-  const { number, candidates } = league.currentRound(player, id);
-  league.startRound(player, id, { number, candidate: 0 });
+/** Anna's league with Ben in it, started at noon; round 1 opens at midnight. */
+function league(settings = {}) {
+  const { id, joinCode } = leagues.create(anna, { name: "Friends", ...settings });
+  leagues.join(ben, joinCode);
+  leagues.start(anna, id);
+  clock = MIDNIGHT + HOUR;
+  return id;
+}
+
+function start(player, gameId) {
+  const { number, candidates } = leagues.currentSpot(player.id, gameId);
+  leagues.startSpot(player.id, gameId, { number, candidate: 0 });
   return { number, spot: candidates[0] };
 }
 
-/** Plays rounds with perfect guesses, except for the first `misses`. */
-function play(player, { seconds = 10, misses = 0, rounds = 5 } = {}) {
-  const { id } = league.openGame(player);
+/** Plays spots with perfect guesses, except for the first `misses`. */
+function play(player, leagueId, { seconds = 10, misses = 0, spots = 5 } = {}) {
+  const { id } = leagues.openGame(player, leagueId);
   let result;
-  for (let i = 0; i < rounds; i++) {
+  for (let i = 0; i < spots; i++) {
     const { number, spot } = start(player, id);
     clock += seconds * 1000;
     const guess = i < misses ? { pin: null } : { pin: spot, distance: 0 };
-    result = league.submitGuess(player, id, { number, ...guess });
+    result = leagues.submitGuess(player.id, id, { number, ...guess });
   }
   return result;
 }
@@ -52,8 +62,212 @@ test("a day runs from midnight to midnight in Dutch time", () => {
   expect(autumn.closesAt - autumn.opensAt).toBe(25 * HOUR);
 });
 
-test("everyone gets the same spots, and new ones the next day", () => {
-  const spots = (player) => league.currentRound(player, league.openGame(player).id).candidates;
+test("rounds follow each other from the next midnight", () => {
+  expect(roundWindows(NOON, 3, 2)).toEqual([
+    { number: 1, opensAt: MIDNIGHT, closesAt: MIDNIGHT + 2 * DAY },
+    { number: 2, opensAt: MIDNIGHT + 2 * DAY, closesAt: MIDNIGHT + 4 * DAY },
+    { number: 3, opensAt: MIDNIGHT + 4 * DAY, closesAt: MIDNIGHT + 6 * DAY },
+  ]);
+  // Across the spring clock change, a round still ends at midnight.
+  const [, spring] = roundWindows(Date.parse("2027-03-27T09:00:00+01:00"), 2, 1);
+  expect(spring).toEqual({
+    number: 2,
+    opensAt: Date.parse("2027-03-29T00:00:00+02:00"),
+    closesAt: Date.parse("2027-03-30T00:00:00+02:00"),
+  });
+  // Starting now: the first round counts today as its first day.
+  expect(roundWindows(NOON, 2, 2, true)).toEqual([
+    { number: 1, opensAt: NOON, closesAt: MIDNIGHT + DAY },
+    { number: 2, opensAt: MIDNIGHT + DAY, closesAt: MIDNIGHT + 3 * DAY },
+  ]);
+});
+
+test("settings are checked, with defaults for what is left out", () => {
+  const view = leagues.create(anna, { name: "  Weekend   league " });
+  expect(view).toMatchObject({
+    name: "Weekend league",
+    map: "world",
+    mapName: "World",
+    rounds: 5,
+    roundDays: 1,
+    spotsPerRound: 5,
+    secondsPerSpot: 60,
+    moving: true,
+    panning: true,
+    zooming: true,
+    status: "draft",
+    canManage: true,
+    owner: { id: anna.id, name: "anna" },
+    members: [{ playerId: anna.id, name: "anna" }],
+  });
+  expect(view.joinCode).toMatch(/^[A-Z2-9]{8}$/);
+
+  const bad = [
+    [{ name: "" }, "name"],
+    [{ name: "x".repeat(41) }, "name"],
+    [{ map: "mars" }, "map"],
+    [{ map: "toString" }, "map"],
+    [{ rounds: 0 }, "Rounds"],
+    [{ rounds: 11 }, "Rounds"],
+    [{ rounds: 2.5 }, "Rounds"],
+    [{ roundDays: 4 }, "Round length"],
+    [{ spotsPerRound: "5" }, "Spots"],
+    [{ secondsPerSpot: 5 }, "Time"],
+    [{ secondsPerSpot: 301 }, "Time"],
+    [{ moving: "yes" }, "Moving"],
+  ];
+  for (const [settings, message] of bad) {
+    expect(() => leagues.update(anna, view.id, settings)).toThrow(message);
+  }
+  expect(() => leagues.update(anna, view.id, null)).toThrow("Invalid settings");
+
+  // Without panning, moving is off too.
+  expect(leagues.update(anna, view.id, { panning: false, moving: true, secondsPerSpot: null })).toMatchObject({
+    panning: false,
+    moving: false,
+    secondsPerSpot: null,
+    name: "Weekend league",
+  });
+});
+
+test("a player can own one league that has not finished, and join any number", () => {
+  const first = leagues.create(anna, { name: "First" });
+  expect(leagues.list(anna.id).canCreate).toBe(false);
+  expect(() => leagues.create(anna, { name: "Second" })).toThrow("already run a league");
+
+  leagues.remove(anna, first.id);
+  const { id, joinCode } = leagues.create(anna, { name: "Second", rounds: 1 });
+  const other = leagues.create(ben, { name: "Ben's" });
+  leagues.join(anna, other.joinCode);
+  leagues.join(ben, joinCode);
+  leagues.start(anna, id);
+  clock = MIDNIGHT + DAY;
+  expect(leagues.list(anna.id)).toMatchObject({
+    canCreate: true,
+    leagues: [
+      { name: "Ben's", status: "draft", owner: false },
+      { name: "Second", status: "finished", owner: true },
+    ],
+  });
+});
+
+test("a league goes from draft to waiting, running and finished", () => {
+  const { id, joinCode } = leagues.create(anna, { name: "Friends", rounds: 2, roundDays: 2, spotsPerRound: 3 });
+  leagues.join(ben, joinCode);
+  expect(() => leagues.openGame(anna, id)).toThrow("No round is open");
+
+  expect(leagues.start(anna, id)).toMatchObject({
+    status: "waiting",
+    roundCount: 2,
+    firstOpensAt: MIDNIGHT,
+    lastClosesAt: MIDNIGHT + 4 * DAY,
+    openRound: null,
+  });
+  expect(() => leagues.update(anna, id, { rounds: 3 })).toThrow("cannot change");
+  expect(() => leagues.start(anna, id)).toThrow("already started");
+  expect(() => leagues.openGame(anna, id)).toThrow("No round is open");
+
+  clock = MIDNIGHT + HOUR;
+  expect(leagues.view(ben, id)).toMatchObject({ status: "running", openRound: { number: 1, status: "new" } });
+  expect(play(anna, id, { spots: 3 })).toMatchObject({ total: 15_000, finished: true });
+  clock = MIDNIGHT + 2 * DAY + HOUR;
+  expect(leagues.view(ben, id).openRound.number).toBe(2);
+  play(ben, id, { spots: 3, misses: 1 });
+
+  clock = MIDNIGHT + 4 * DAY;
+  const done = leagues.view(ben, id);
+  expect(done).toMatchObject({ status: "finished", openRound: null, winner: { name: "anna", points: 15_000 } });
+  expect(done.history.map((round) => round.number)).toEqual([2, 1]);
+  expect(() => leagues.openGame(anna, id)).toThrow("No round is open");
+});
+
+test("only invited players with the link join, until the last round opens", () => {
+  const { id, joinCode } = leagues.create(anna, { name: "Friends", rounds: 2 });
+  expect(leagues.invitation(cas, joinCode)).toMatchObject({
+    id,
+    name: "Friends",
+    owner: "anna",
+    status: "draft",
+    member: false,
+    open: true,
+  });
+  expect(() => leagues.view(cas, id)).toThrow("Unknown league");
+  expect(leagues.join(cas, joinCode)).toEqual({ id });
+  expect(leagues.join(cas, joinCode)).toEqual({ id });
+  expect(leagues.view(cas, id).members.map((m) => m.name)).toEqual(["anna", "cas"]);
+
+  const fresh = leagues.newJoinCode(anna, id).joinCode;
+  expect(() => leagues.invitation(ben, joinCode)).toThrow("does not work");
+  expect(() => leagues.invitation(ben, undefined)).toThrow("does not work");
+  leagues.start(anna, id);
+  clock = MIDNIGHT + HOUR;
+  expect(leagues.join(ben, fresh)).toEqual({ id });
+  clock = MIDNIGHT + DAY + HOUR;
+  expect(leagues.invitation(admin, fresh).open).toBe(false);
+  expect(() => leagues.join(admin, fresh)).toThrow("can no longer be joined");
+});
+
+test("members see a league, the owner and site admins manage it", () => {
+  const { id, joinCode } = leagues.create(anna, { name: "Friends" });
+  leagues.join(ben, joinCode);
+  expect(leagues.view(ben, id)).toMatchObject({ canManage: false, joinCode: null, member: true });
+  for (const action of [
+    () => leagues.update(ben, id, { rounds: 2 }),
+    () => leagues.start(ben, id),
+    () => leagues.remove(ben, id),
+    () => leagues.newJoinCode(ben, id),
+    () => leagues.removeMember(ben, id, anna.id),
+    () => leagues.restartRound(ben, id),
+  ]) {
+    expect(action).toThrow("Only the owner");
+  }
+  for (const action of [() => leagues.view(cas, id), () => leagues.start(cas, id), () => leagues.openGame(cas, id)]) {
+    expect(action).toThrow("Unknown league");
+  }
+  expect(() => leagues.view(anna, null)).toThrow("Unknown league");
+
+  expect(leagues.view(admin, id)).toMatchObject({ canManage: true, member: false, joinCode });
+  expect(leagues.update(admin, id, { rounds: 2 }).rounds).toBe(2);
+  expect(leagues.all()).toEqual([{ id, name: "Friends", owner: "anna", members: 2, status: "draft" }]);
+});
+
+test("a started league can only be deleted by a site admin, with everything in it", () => {
+  const id = league();
+  play(anna, id);
+  expect(() => leagues.remove(anna, id)).toThrow("cannot be deleted");
+  leagues.remove(admin, id);
+  expect(leagues.all()).toEqual([]);
+  expect(leagues.list(anna.id)).toEqual({ leagues: [], canCreate: true });
+});
+
+test("a removed member keeps their results, and the owner cannot be removed", () => {
+  const id = league({ rounds: 2 });
+  play(ben, id);
+  expect(() => leagues.removeMember(anna, id, anna.id)).toThrow("owner cannot be removed");
+  expect(leagues.removeMember(anna, id, ben.id).members.map((m) => m.name)).toEqual(["anna"]);
+  expect(() => leagues.removeMember(anna, id, ben.id)).toThrow("Not a member");
+  expect(() => leagues.view(ben, id)).toThrow("Unknown league");
+  clock += DAY;
+  expect(leagues.view(anna, id).standings.map((row) => [row.name, row.points])).toEqual([
+    ["ben", 25_000],
+    ["anna", 0],
+  ]);
+});
+
+test("a full game of perfect guesses scores 5,000 a spot, and there is one attempt", () => {
+  const id = league({ spotsPerRound: 3 });
+  expect(play(anna, id, { seconds: 20, spots: 3 })).toMatchObject({ total: 15_000, seconds: 20, finished: true });
+  const again = leagues.openGame(anna, id);
+  expect(() => leagues.currentSpot(anna.id, again.id)).toThrow("finished");
+  const { openRound } = leagues.view(anna, id);
+  expect(openRound).toMatchObject({ status: "finished" });
+  expect(openRound.results).toHaveLength(3);
+  expect(leagues.list(anna.id).leagues[0]).toMatchObject({ played: true, openRound: { number: 1 } });
+});
+
+test("everyone gets the same spots, and new ones the next round", () => {
+  const id = league();
+  const spots = (player) => leagues.currentSpot(player.id, leagues.openGame(player, id).id).candidates;
   const first = spots(anna);
   expect(first).toHaveLength(6);
   expect(spots(ben)).toEqual(first);
@@ -61,175 +275,196 @@ test("everyone gets the same spots, and new ones the next day", () => {
   expect(spots(anna)).not.toEqual(first);
 });
 
-test("a full game of perfect guesses scores 25,000, and there is one attempt", () => {
-  expect(play(anna, { seconds: 20 })).toMatchObject({ total: 25_000, seconds: 20, finished: true });
-  const { id } = league.openGame(anna);
-  expect(() => league.currentRound(anna, id)).toThrow("finished");
-  expect(league.home(anna)).toMatchObject({ status: "finished" });
-  expect(league.home(anna).results).toHaveLength(5);
-});
-
-test("a game can be resumed, but the clock keeps running", () => {
-  const { id } = league.openGame(anna);
-  start(anna, id);
-  clock += 50_000;
-  expect(league.openGame(anna).id).toBe(id);
-  expect(league.currentRound(anna, id).number).toBe(1);
-  expect(league.startRound(anna, id, { number: 1, candidate: 0 }).remainingMs).toBe(10_000);
-  clock += HOUR;
-  expect(league.startRound(anna, id, { number: 1, candidate: 0 }).remainingMs).toBe(0);
-});
-
-test("after a reload, the spot the player sees now is the one that counts", () => {
-  const { id } = league.openGame(anna);
-  start(anna, id);
-  const { candidates } = league.currentRound(anna, id);
-  league.startRound(anna, id, { number: 1, candidate: 1 });
-  const guess = { number: 1, pin: candidates[1], distance: 0 };
-  expect(league.submitGuess(anna, id, guess).score).toBe(5000);
-});
-
-test("no pin and late guesses score nothing", () => {
-  const { id } = league.openGame(anna);
-  const { number } = start(anna, id);
-  clock += 60_000;
-  expect(league.submitGuess(anna, id, { number, pin: null, distance: null }).score).toBe(0);
-  const second = start(anna, id);
-  clock += 66_000;
-  const late = league.submitGuess(anna, id, { number: second.number, pin: second.spot, distance: 0 });
-  expect(late).toMatchObject({ score: 0, late: true, seconds: 60 });
-});
-
-test("midnight ends the day, also in the middle of a round", () => {
-  clock = MIDNIGHT - 20_000;
-  const { id } = league.openGame(anna);
-  const { number, candidates } = league.currentRound(anna, id);
-  expect(league.startRound(anna, id, { number, candidate: 0 }).remainingMs).toBe(20_000);
-  clock = MIDNIGHT + 1000;
-  const guess = { number, pin: candidates[0], distance: 0 };
-  expect(league.submitGuess(anna, id, guess)).toMatchObject({ score: 5000, seconds: 20 });
-  expect(() => league.currentRound(anna, id)).toThrow("closed");
-  expect(league.home(anna).lastDay.ranking[0]).toMatchObject({ total: 5000, finished: false, winner: true });
-});
-
-test("a guess long after midnight is refused", () => {
-  clock = MIDNIGHT - 20_000;
-  const { id } = league.openGame(anna);
-  const { number, spot } = start(anna, id);
-  clock = MIDNIGHT + 6000;
-  expect(() => league.submitGuess(anna, id, { number, pin: spot, distance: 0 })).toThrow("closed");
-});
-
-test("scores of others stay hidden until you have finished", () => {
-  play(ben);
-  play(anna, { rounds: 4 });
-  const before = league.home(anna);
-  expect(before.today.map(({ name, status }) => [name, status])).toEqual([
-    ["anna", "playing"],
-    ["ben", "finished"],
-  ]);
-  expect(JSON.stringify(before.today)).not.toMatch(/total|seconds|25000/);
-  expect(before.standings).toEqual([]);
-
-  const { id } = league.openGame(anna);
-  const { number } = start(anna, id);
-  league.submitGuess(anna, id, { number, pin: null });
-  expect(league.home(anna).today[0]).toMatchObject({ name: "ben", total: 25_000 });
-});
-
-test("the highest total wins the day, and the fastest player wins a tie", () => {
-  play(anna, { seconds: 5, misses: 1 });
-  play(ben, { seconds: 30 });
-  clock += DAY;
-  play(anna, { seconds: 10 });
-  play(ben, { seconds: 11 });
-  clock += DAY;
-  play(ben);
-  clock += DAY;
-
-  const { lastDay, standings } = league.home(anna);
-  expect(lastDay.ranking.map(({ name, winner }) => [name, winner])).toEqual([["ben", true]]);
-  expect(standings).toEqual([
-    { playerId: ben, name: "ben", days: 3, wins: 2, points: 75_000 },
-    { playerId: anna, name: "anna", days: 2, wins: 1, points: 45_000 },
-  ]);
-});
-
-test("stopping early does not win a tie, and zero points never wins", () => {
-  // Same total; Anna skipped the last spot, Ben played it without a pin.
-  play(anna, { seconds: 10, rounds: 4 });
-  const { id } = league.openGame(ben);
-  for (let i = 0; i < 5; i++) {
-    const { number, spot } = start(ben, id);
-    clock += 10_000;
-    league.submitGuess(ben, id, i < 4 ? { number, pin: spot, distance: 0 } : { number, pin: null });
-  }
-  clock += DAY;
-  expect(league.home(anna).lastDay.ranking.map(({ name, winner }) => [name, winner])).toEqual([
-    ["ben", true],
-    ["anna", false],
-  ]);
-  play(anna, { misses: 5 });
-  clock += DAY;
-  expect(league.home(anna).lastDay.ranking[0].winner).toBe(false);
-});
-
-test("invalid requests are refused", () => {
-  const { id } = league.openGame(anna);
-  expect(() => league.currentRound(anna, "nope")).toThrow("Unknown game");
-  expect(() => league.currentRound(ben, id)).toThrow("Unknown game");
-  expect(() => league.submitGuess(anna, id, { number: 1, pin: null })).toThrow("not started");
-  expect(() => league.startRound(anna, id, { number: 2, candidate: 0 })).toThrow("current round");
-  for (const candidate of [9, -1, "length", null]) {
-    expect(() => league.startRound(anna, id, { number: 1, candidate })).toThrow("start point");
-  }
-  start(anna, id);
-  expect(() => league.submitGuess(anna, id, { number: 1, pin: FAR, distance: 0 })).toThrow("does not match");
-  expect(() => league.submitGuess(anna, id, { number: 1, pin: { lat: "a", lng: 0 }, distance: 0 })).toThrow("Invalid");
-  expect(() => league.submitGuess(anna, id, { number: 1, distance: 0 })).toThrow("Invalid");
-});
-
-test("a repeated guess returns the first result and changes nothing", () => {
-  const { id } = league.openGame(anna);
-  const { number, spot } = start(anna, id);
-  clock += 10_000;
-  const first = league.submitGuess(anna, id, { number, pin: FAR, distance: distanceKm(spot, FAR) });
-  clock += 10_000;
-  expect(league.submitGuess(anna, id, { number, pin: spot, distance: 0 })).toEqual(first);
-});
-
-test("places are not repeated within a week", () => {
+test("spots are not repeated within a league", () => {
+  const id = league({ rounds: 5 });
   const seen = [];
-  for (let day = 0; day < 7; day++) {
-    const { id } = league.openGame(anna);
+  for (let round = 0; round < 5; round++) {
+    const { id: gameId } = leagues.openGame(anna, id);
     for (let i = 0; i < 5; i++) {
-      const { number, spot } = start(anna, id);
+      const { number, spot } = start(anna, gameId);
       for (const other of seen) expect(distanceKm(other, spot)).toBeGreaterThan(6);
       seen.push(spot);
-      league.submitGuess(anna, id, { number, pin: null });
+      leagues.submitGuess(anna.id, gameId, { number, pin: null });
     }
     clock += DAY;
   }
 });
 
-test("restarting today gives everyone new spots and a new attempt, and keeps earlier days", () => {
-  play(anna, { seconds: 30 });
+test("a game can be resumed, but the clock keeps running", () => {
+  const id = league();
+  const { id: gameId } = leagues.openGame(anna, id);
+  start(anna, gameId);
+  clock += 50_000;
+  expect(leagues.openGame(anna, id).id).toBe(gameId);
+  expect(leagues.currentSpot(anna.id, gameId).number).toBe(1);
+  expect(leagues.startSpot(anna.id, gameId, { number: 1, candidate: 0 }).remainingMs).toBe(10_000);
+  clock += HOUR;
+  expect(leagues.startSpot(anna.id, gameId, { number: 1, candidate: 0 }).remainingMs).toBe(0);
+});
+
+test("without a time limit, the clock runs until the round closes", () => {
+  const id = league({ secondsPerSpot: null });
+  const { id: gameId } = leagues.openGame(anna, id);
+  expect(leagues.startSpot(anna.id, gameId, { number: 1, candidate: 0 }).remainingMs).toBeNull();
+  const { candidates } = leagues.currentSpot(anna.id, gameId);
+  clock += 10 * HOUR;
+  expect(leagues.submitGuess(anna.id, gameId, { number: 1, pin: candidates[0], distance: 0 }).score).toBe(5000);
+});
+
+test("after a reload, the spot the player sees now is the one that counts", () => {
+  const id = league();
+  const { id: gameId } = leagues.openGame(anna, id);
+  start(anna, gameId);
+  const { candidates } = leagues.currentSpot(anna.id, gameId);
+  leagues.startSpot(anna.id, gameId, { number: 1, candidate: 1 });
+  const guess = { number: 1, pin: candidates[1], distance: 0 };
+  expect(leagues.submitGuess(anna.id, gameId, guess).score).toBe(5000);
+});
+
+test("no pin and late guesses score nothing", () => {
+  const id = league();
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number } = start(anna, gameId);
+  clock += 60_000;
+  expect(leagues.submitGuess(anna.id, gameId, { number, pin: null, distance: null }).score).toBe(0);
+  const second = start(anna, gameId);
+  clock += 66_000;
+  const late = leagues.submitGuess(anna.id, gameId, { number: second.number, pin: second.spot, distance: 0 });
+  expect(late).toMatchObject({ score: 0, late: true, seconds: 60 });
+});
+
+test("the end of a round also ends a spot that is being played", () => {
+  const id = league({ rounds: 2 });
+  const closes = MIDNIGHT + DAY;
+  clock = closes - 20_000;
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number, candidates } = leagues.currentSpot(anna.id, gameId);
+  expect(leagues.startSpot(anna.id, gameId, { number, candidate: 0 }).remainingMs).toBe(20_000);
+  clock = closes + 1000;
+  const guess = { number, pin: candidates[0], distance: 0 };
+  expect(leagues.submitGuess(anna.id, gameId, guess)).toMatchObject({ score: 5000, seconds: 20 });
+  expect(() => leagues.currentSpot(anna.id, gameId)).toThrow("closed");
+  expect(leagues.view(anna, id).history[0].ranking[0]).toMatchObject({ total: 5000, finished: false, winner: true });
+});
+
+test("a guess long after the round closed is refused", () => {
+  const id = league({ rounds: 2 });
+  clock = MIDNIGHT + DAY - 20_000;
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number, spot } = start(anna, gameId);
+  clock = MIDNIGHT + DAY + 6000;
+  expect(() => leagues.submitGuess(anna.id, gameId, { number, pin: spot, distance: 0 })).toThrow("closed");
+});
+
+test("scores of others stay hidden until you have finished", () => {
+  const id = league();
+  leagues.join(cas, leagues.view(anna, id).joinCode);
+  play(ben, id);
+  play(anna, id, { spots: 4 });
+  const before = leagues.view(anna, id).openRound;
+  expect(before.players.map(({ name, status }) => [name, status])).toEqual([
+    ["anna", "playing"],
+    ["ben", "finished"],
+    ["cas", "waiting"],
+  ]);
+  expect(JSON.stringify(before.players)).not.toMatch(/total|seconds|25000/);
+  expect(leagues.view(anna, id).standings.every((row) => row.points === 0)).toBe(true);
+
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number } = start(anna, gameId);
+  leagues.submitGuess(anna.id, gameId, { number, pin: null });
+  expect(leagues.view(anna, id).openRound.players[0]).toMatchObject({ name: "ben", total: 25_000 });
+  expect(leagues.view(cas, id).openRound).toMatchObject({ status: "new", results: [] });
+});
+
+test("standings go by total points, with round wins breaking ties", () => {
+  const id = league({ rounds: 4 });
+  leagues.join(cas, leagues.view(anna, id).joinCode);
+  play(anna, id, { seconds: 5, misses: 1 });
+  play(ben, id, { seconds: 30 });
   clock += DAY;
-  play(anna);
-  const { id } = league.openGame(ben);
-  const before = league.currentRound(ben, id).candidates;
-  start(ben, id);
+  play(anna, id, { seconds: 10 });
+  play(ben, id, { seconds: 11, misses: 1 });
+  clock += DAY;
+  play(ben, id, { misses: 5 });
+  play(anna, id, { misses: 5 });
+  clock += DAY;
+  play(anna, id, { misses: 4 });
+  clock += DAY;
 
-  expect(league.restartToday()).toEqual({ games: 2 });
-  expect(league.home(anna)).toMatchObject({ status: "new", results: [] });
-  expect(() => league.currentRound(ben, id)).toThrow("Unknown game");
-  const again = league.openGame(ben).id;
-  expect(again).not.toBe(id);
-  expect(league.currentRound(ben, again).candidates).not.toEqual(before);
-  expect(league.home(anna).lastDay.ranking).toHaveLength(1);
-  expect(league.home(anna).standings[0]).toMatchObject({ name: "anna", wins: 1, days: 1 });
+  const { history, standings, winner, status } = leagues.view(anna, id);
+  expect(status).toBe("finished");
+  expect(history[1].ranking.every((entry) => !entry.winner)).toBe(true);
+  expect(standings).toEqual([
+    { playerId: anna.id, name: "anna", played: 4, wins: 2, points: 50_000 },
+    { playerId: ben.id, name: "ben", played: 3, wins: 1, points: 45_000 },
+    { playerId: cas.id, name: "cas", played: 0, wins: 0, points: 0 },
+  ]);
+  expect(winner).toMatchObject({ name: "anna" });
+});
 
-  expect(play(anna, { seconds: 20 })).toMatchObject({ total: 25_000, finished: true });
-  expect(league.restartToday()).toEqual({ games: 2 });
-  expect(league.restartToday()).toEqual({ games: 0 });
+test("stopping early does not win a tie", () => {
+  const id = league({ rounds: 2 });
+  // Same total; Anna skipped the last spot, Ben played it without a pin.
+  play(anna, id, { seconds: 10, spots: 4 });
+  const { id: gameId } = leagues.openGame(ben, id);
+  for (let i = 0; i < 5; i++) {
+    const { number, spot } = start(ben, gameId);
+    clock += 10_000;
+    leagues.submitGuess(ben.id, gameId, i < 4 ? { number, pin: spot, distance: 0 } : { number, pin: null });
+  }
+  clock += DAY;
+  expect(leagues.view(anna, id).history[0].ranking.map(({ name, winner }) => [name, winner])).toEqual([
+    ["ben", true],
+    ["anna", false],
+  ]);
+});
+
+test("invalid requests are refused", () => {
+  const id = league();
+  const { id: gameId } = leagues.openGame(anna, id);
+  expect(() => leagues.currentSpot(anna.id, "nope")).toThrow("Unknown game");
+  expect(() => leagues.currentSpot(ben.id, gameId)).toThrow("Unknown game");
+  expect(() => leagues.submitGuess(anna.id, gameId, { number: 1, pin: null })).toThrow("not started");
+  expect(() => leagues.startSpot(anna.id, gameId, { number: 2, candidate: 0 })).toThrow("current spot");
+  for (const candidate of [9, -1, "length", null]) {
+    expect(() => leagues.startSpot(anna.id, gameId, { number: 1, candidate })).toThrow("start point");
+  }
+  start(anna, gameId);
+  const submit = (guess) => () => leagues.submitGuess(anna.id, gameId, { number: 1, ...guess });
+  expect(submit({ pin: FAR, distance: 0 })).toThrow("does not match");
+  expect(submit({ pin: { lat: "a", lng: 0 }, distance: 0 })).toThrow("Invalid");
+  expect(submit({ distance: 0 })).toThrow("Invalid");
+});
+
+test("a repeated guess returns the first result and changes nothing", () => {
+  const id = league();
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number, spot } = start(anna, gameId);
+  clock += 10_000;
+  const first = leagues.submitGuess(anna.id, gameId, { number, pin: FAR, distance: distanceKm(spot, FAR) });
+  clock += 10_000;
+  expect(leagues.submitGuess(anna.id, gameId, { number, pin: spot, distance: 0 })).toEqual(first);
+});
+
+test("restarting a round gives everyone new spots and a new attempt, and keeps earlier rounds", () => {
+  const id = league({ rounds: 3 });
+  play(anna, id, { seconds: 30 });
+  clock += DAY;
+  play(anna, id);
+  const { id: gameId } = leagues.openGame(ben, id);
+  const before = leagues.currentSpot(ben.id, gameId).candidates;
+  start(ben, gameId);
+
+  expect(leagues.restartRound(anna, id)).toEqual({ games: 2 });
+  expect(leagues.view(anna, id).openRound).toMatchObject({ number: 2, status: "new", results: [] });
+  expect(() => leagues.currentSpot(ben.id, gameId)).toThrow("Unknown game");
+  const again = leagues.openGame(ben, id).id;
+  expect(again).not.toBe(gameId);
+  expect(leagues.currentSpot(ben.id, again).candidates).not.toEqual(before);
+  expect(leagues.view(anna, id).history).toHaveLength(1);
+  expect(leagues.restartRound(admin, id)).toEqual({ games: 1 });
+
+  clock = MIDNIGHT + 3 * DAY;
+  expect(() => leagues.restartRound(anna, id)).toThrow("No round is open");
 });

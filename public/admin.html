@@ -21,11 +21,16 @@
         </thead>
         <tbody></tbody>
       </table>
-      <section id="today" hidden>
-        <h2>Today</h2>
-        <p>Restarting throws away today's spots and everyone's games of today, and draws new spots. Everyone can then play today again. Earlier days and the standings stay. A new day still starts at midnight.</p>
-        <button id="restart" type="button">Restart today</button>
-        <p id="restart-status" role="status"></p>
+      <section id="leagues" hidden>
+        <h2>Leagues</h2>
+        <p>Open a league to manage it like its owner. Deleting removes the league with all its rounds and results.</p>
+        <table>
+          <thead>
+            <tr><th>League</th><th>Owner</th><th>Members</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p id="leagues-status" role="status"></p>
       </section>
       <a href="/">Back to the league</a>
     </main>

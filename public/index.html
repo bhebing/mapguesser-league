@@ -8,6 +8,8 @@
   </head>
   <body>
     <div id="panorama"></div>
+    <!-- Covers Street View when the league does not allow panning. -->
+    <div id="blocker" hidden></div>
 
     <header id="hud" hidden>
       <span id="round"></span>
@@ -22,19 +24,8 @@
       <button id="action" type="button" disabled>Guess</button>
     </aside>
 
-    <main id="screen">
-      <h1 id="title">Mapguesser League</h1>
-      <p id="intro" role="status">Loading…</p>
-      <a id="sign-in" class="button" href="/auth/login" hidden>Sign in with Google</a>
-      <button id="play" type="button" hidden></button>
-      <div id="tables"></div>
-      <p id="account" hidden>
-        <span id="player"></span>
-        <a id="admin" href="/admin" hidden>Admin</a>
-        <button id="sign-out" type="button" class="link">Sign out</button>
-      </p>
-    </main>
+    <main id="screen"><p>Loading…</p></main>
 
-    <script type="module" src="/game.js"></script>
+    <script type="module" src="/main.js"></script>
   </body>
 </html>

@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db.js";
-import { createLeague } from "../src/league.js";
+import { createLeagues } from "../src/league.js";
 import { createPlayers } from "../src/players.js";
 import { startIdentityProvider } from "./helpers.js";
 
 const ANNA = { sub: "1", email: "Anna@example.com", name: "Anna" };
 const user = { current: ANNA };
 const handler = { fetch: () => new Response() };
-let provider, server, base, players;
+let provider, server, base, players, friendsId;
 
 beforeAll(async () => {
   provider = await startIdentityProvider(user);
@@ -20,7 +20,7 @@ beforeAll(async () => {
   players.addMember("ben@example.com");
   server.reload(
     createApp({
-      league: createLeague(db),
+      leagues: createLeagues(db, { startNow: true }),
       players,
       auth: provider.authFor(base),
       mapsKey: "maps-key",
@@ -36,6 +36,18 @@ afterAll(() => {
 const visit = (url, cookie = "") => fetch(url, { redirect: "manual", headers: { Cookie: cookie } });
 const cookieFrom = (response, name) =>
   response.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))?.split(";")[0];
+
+/** Anna's league with Ben in it, started; created once. */
+async function friendsLeague() {
+  if (friendsId) return friendsId;
+  const anna = (await signIn(ANNA)).cookie;
+  const ben = (await signIn({ sub: "2", email: "ben@example.com", name: "Ben" })).cookie;
+  const { id, joinCode } = await (await post("/api/leagues", anna, { name: "Friends" })).json();
+  await post(`/api/join/${joinCode}`, ben);
+  await post(`/api/leagues/${id}/start`, anna);
+  friendsId = id;
+  return id;
+}
 
 async function signIn(as) {
   user.current = as;
@@ -58,8 +70,9 @@ test("an invited player can sign in, play and sign out", async () => {
   expect(response.headers.getSetCookie().find((c) => c.startsWith("session="))).toMatch(/HttpOnly/i);
 
   const home = await (await visit(`${base}/api/home`, cookie)).json();
-  expect(home).toMatchObject({ player: { name: "Anna" }, mapsKey: "maps-key", status: "new" });
-  expect((await post("/api/games", cookie)).status).toBe(200);
+  expect(home).toMatchObject({ player: { name: "Anna" }, mapsKey: "maps-key", leagues: [] });
+  const id = await friendsLeague();
+  expect((await post(`/api/leagues/${id}/games`, cookie)).status).toBe(200);
 
   expect((await post("/api/logout", cookie)).status).toBe(200);
   expect((await visit(`${base}/api/home`, cookie)).status).toBe(401);
@@ -70,7 +83,8 @@ test("nothing is available without a session", async () => {
     const home = await visit(`${base}/api/home`, cookie);
     expect(home.status).toBe(401);
     expect(await home.text()).not.toContain("maps-key");
-    expect((await post("/api/games", cookie)).status).toBe(401);
+    expect((await post("/api/leagues", cookie, { name: "X" })).status).toBe(401);
+    expect((await visit(`${base}/api/leagues/1`, cookie)).status).toBe(401);
   }
 });
 
@@ -101,9 +115,9 @@ test("a sign-in return is only accepted from the browser that started it, once",
 test("a player cannot reach another player's game", async () => {
   const anna = (await signIn(ANNA)).cookie;
   const ben = (await signIn({ sub: "2", email: "ben@example.com", name: "Ben" })).cookie;
-  const { id } = await (await post("/api/games", anna)).json();
-  expect((await visit(`${base}/api/games/${id}/round`, anna)).status).toBe(200);
-  expect((await visit(`${base}/api/games/${id}/round`, ben)).status).toBe(404);
+  const { id } = await (await post(`/api/leagues/${await friendsLeague()}/games`, anna)).json();
+  expect((await visit(`${base}/api/games/${id}/spot`, anna)).status).toBe(200);
+  expect((await visit(`${base}/api/games/${id}/spot`, ben)).status).toBe(404);
   expect((await post(`/api/games/${id}/guess`, ben, { number: 1, pin: null })).status).toBe(404);
 });
 
@@ -145,20 +159,66 @@ test("only admins can see or change the players", async () => {
     expect((await visit(`${base}/api/members`, cookie)).status).toBe(status);
     expect((await post("/api/members", cookie, { email: "eve@example.com" })).status).toBe(status);
     expect((await post("/api/members/remove", cookie, { email: "ben@example.com" })).status).toBe(status);
-    expect((await post("/api/today/restart", cookie)).status).toBe(status);
+    expect((await visit(`${base}/api/admin/leagues`, cookie)).status).toBe(status);
   }
   expect(players.members().map((m) => m.email)).toEqual(["anna@example.com", "ben@example.com"]);
   const anna = (await signIn(ANNA)).cookie;
   expect((await post("/api/members", anna, {}, "text/plain")).status).toBe(415);
 });
 
-test("an admin can restart today, after which an old game is gone", async () => {
+test("an owner can restart the open round, after which an old game is gone", async () => {
+  const id = await friendsLeague();
   const anna = (await signIn(ANNA)).cookie;
   const ben = (await signIn(BEN)).cookie;
-  const { id } = await (await post("/api/games", ben)).json();
-  const restart = await post("/api/today/restart", anna);
+  const game = await (await post(`/api/leagues/${id}/games`, ben)).json();
+  expect((await post(`/api/leagues/${id}/restart`, ben)).status).toBe(403);
+  const restart = await post(`/api/leagues/${id}/restart`, anna);
   expect(restart.status).toBe(200);
   expect((await restart.json()).games).toBeGreaterThanOrEqual(1);
-  expect((await visit(`${base}/api/games/${id}/round`, ben)).status).toBe(404);
-  expect((await (await visit(`${base}/api/home`, ben)).json()).status).toBe("new");
+  expect((await visit(`${base}/api/games/${game.id}/spot`, ben)).status).toBe(404);
+  const view = await (await visit(`${base}/api/leagues/${id}`, ben)).json();
+  expect(view.openRound.status).toBe("new");
+});
+
+test("leagues are created, joined and managed through the API", async () => {
+  const id = await friendsLeague();
+  const anna = (await signIn(ANNA)).cookie;
+  const ben = (await signIn(BEN)).cookie;
+  await post("/api/members", anna, { email: "cas@example.com" });
+  const casCookie = (await signIn(CAS)).cookie;
+
+  expect((await post("/api/leagues", anna, { name: "Another" })).status).toBe(409);
+  expect((await post("/api/leagues", ben, { name: "" })).status).toBe(400);
+  expect((await post("/api/leagues", ben, { name: "Ben's", rounds: 99 })).status).toBe(400);
+  const draft = await (await post("/api/leagues", ben, { name: "Ben's", rounds: 2 })).json();
+  expect(draft).toMatchObject({ name: "Ben's", rounds: 2, status: "draft", canManage: true });
+  expect((await post(`/api/leagues/${draft.id}`, ben, { spotsPerRound: 3 })).status).toBe(200);
+  // Site admins can manage any league.
+  expect((await post(`/api/leagues/${draft.id}`, anna, { spotsPerRound: 4 })).status).toBe(200);
+
+  for (const path of [`/api/leagues/${draft.id}`, "/api/leagues/abc", "/api/leagues/0", "/api/leagues/99999"]) {
+    expect((await visit(`${base}${path}`, casCookie)).status).toBe(404);
+  }
+  expect((await visit(`${base}/api/join/NOPE`, casCookie)).status).toBe(404);
+  const invitation = await (await visit(`${base}/api/join/${draft.joinCode}`, casCookie)).json();
+  expect(invitation).toMatchObject({ name: "Ben's", owner: "Ben", member: false, open: true });
+  expect(await (await post(`/api/join/${draft.joinCode}`, casCookie)).json()).toEqual({ id: draft.id });
+  expect((await visit(`${base}/api/leagues/${draft.id}`, casCookie)).status).toBe(200);
+  expect((await post(`/api/leagues/${draft.id}`, casCookie, { spotsPerRound: 2 })).status).toBe(403);
+  expect((await post(`/api/leagues/${draft.id}/start`, casCookie)).status).toBe(403);
+
+  const home = await (await visit(`${base}/api/home`, casCookie)).json();
+  expect(home.leagues.map((league) => league.name)).toContain("Ben's");
+  expect(home.canCreate).toBe(true);
+
+  const casId = home.player.id;
+  const removed = await post(`/api/leagues/${draft.id}/members/remove`, ben, { playerId: casId });
+  expect((await removed.json()).members.map((m) => m.name)).toEqual(["Ben"]);
+  const started = await (await post(`/api/leagues/${draft.id}/start`, ben)).json();
+  expect(started.status).toBe("running");
+  expect((await post(`/api/leagues/${draft.id}/delete`, ben)).status).toBe(409);
+  const all = await (await visit(`${base}/api/admin/leagues`, anna)).json();
+  expect(all.leagues.map((league) => league.name).sort()).toEqual(["Ben's", "Friends"]);
+  expect((await post(`/api/leagues/${draft.id}/delete`, anna)).status).toBe(200);
+  expect((await visit(`${base}/api/leagues/${id}`, anna)).status).toBe(200);
 });

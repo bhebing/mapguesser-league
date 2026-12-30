@@ -2,7 +2,7 @@ const $ = (selector) => document.querySelector(selector);
 const intro = $("#intro");
 const form = $("#add");
 const input = $("#email");
-const restartStatus = $("#restart-status");
+const leaguesStatus = $("#leagues-status");
 
 const formatDate = (ms) =>
   new Date(ms).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
@@ -48,7 +48,7 @@ function show({ members }) {
     return tr;
   });
   $("#members tbody").replaceChildren(...rows);
-  $("#members").hidden = form.hidden = $("#today").hidden = false;
+  $("#members").hidden = form.hidden = false;
   intro.textContent = `${members.length} ${members.length === 1 ? "person has" : "people have"} access.`;
 }
 
@@ -62,20 +62,42 @@ async function removeMember(member) {
   }
 }
 
-$("#restart").addEventListener("click", async (event) => {
-  const message = "Restart today? Everyone's games of today are deleted and new spots are drawn.";
-  if (!confirm(message)) return;
-  event.target.disabled = true;
+const STATUS = { draft: "Not started", waiting: "Starts soon", running: "Running", finished: "Finished" };
+
+function showLeagues({ leagues }) {
+  const rows = leagues.map((league) => {
+    const open = document.createElement("a");
+    open.href = `/?league=${league.id}`;
+    open.textContent = league.name;
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "link";
+    remove.textContent = "Delete";
+    remove.addEventListener("click", () => deleteLeague(league));
+    const tr = document.createElement("tr");
+    const first = document.createElement("td");
+    first.append(open);
+    const last = document.createElement("td");
+    last.append(remove);
+    tr.append(first, cell(league.owner ?? "—"), cell(league.members), cell(STATUS[league.status]), last);
+    return tr;
+  });
+  $("#leagues tbody").replaceChildren(...rows);
+  $("#leagues").hidden = false;
+  if (leagues.length === 0) leaguesStatus.textContent = "There are no leagues yet.";
+}
+
+async function deleteLeague(league) {
+  const text = `Delete ${league.name}? All its rounds and results are removed. This cannot be undone.`;
+  if (!confirm(text)) return;
   try {
-    const { games } = await api("today/restart", {});
-    const removed = games === 1 ? "1 game" : `${games} games`;
-    restartStatus.textContent = `Today was restarted: ${removed} removed and new spots drawn.`;
+    await api(`leagues/${league.id}/delete`, {});
+    showLeagues(await api("admin/leagues"));
+    leaguesStatus.textContent = `Deleted ${league.name}.`;
   } catch (error) {
-    restartStatus.textContent = error.message;
-  } finally {
-    event.target.disabled = false;
+    leaguesStatus.textContent = error.message;
   }
-});
+}
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -95,6 +117,7 @@ form.addEventListener("submit", async (event) => {
 
 try {
   show(await api("members"));
+  showLeagues(await api("admin/leagues"));
 } catch (error) {
   intro.textContent =
     error.status === 401 ? "Sign in on the league page first." : error.status === 403 ? "Only admins can manage players." : "Could not load the players. Please reload the page.";
