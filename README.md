@@ -19,7 +19,12 @@ played once, with a winner per round and final standings.
    ADMIN_EMAILS=you@gmail.com
    ```
 
-4. Run `bun run start` and open http://localhost:3000.
+4. Run `bun run dev` and open http://localhost:3000.
+
+`bun run dev` restarts the server when its code changes, and reads the files
+in `public/` from disk on every request, so reloading the page shows changes
+there. `bun run start` runs it as on the server, with the public files read
+in once at start-up.
 
 The local database is `data/league.db`, separate from the server's.
 
@@ -92,6 +97,7 @@ Never commit keys, secrets or email addresses to this repository.
 | `BASE_URL` | Public address of the app, needed anywhere but on your own machine |
 | `PORT` | Port to listen on, 3000 by default |
 | `HOST` | Address to listen on, all addresses by default |
+| `LIVE_FILES` | `1` reads public files from disk on every request (set by `bun run dev`) |
 | `DATA_DIR` | Folder for the database, `data` by default |
 
 ## Game data

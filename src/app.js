@@ -5,14 +5,14 @@ const LOGIN_SECONDS = 600;
 
 // Fixed list of public files, read in at build time, so no request reaches the disk.
 const FILES = {
-  "/": [publicFile("index.html"), "text/html"],
-  "/admin": [publicFile("admin.html"), "text/html"],
-  "/admin.js": [publicFile("admin.js"), "text/javascript"],
-  "/style.css": [publicFile("style.css"), "text/css"],
-  "/main.js": [publicFile("main.js"), "text/javascript"],
-  "/play.js": [publicFile("play.js"), "text/javascript"],
-  "/ui.js": [publicFile("ui.js"), "text/javascript"],
-  "/scoring.js": [publicFile("scoring.js"), "text/javascript"],
+  "/": ["index.html", "text/html", publicFile("index.html")],
+  "/admin": ["admin.html", "text/html", publicFile("admin.html")],
+  "/admin.js": ["admin.js", "text/javascript", publicFile("admin.js")],
+  "/style.css": ["style.css", "text/css", publicFile("style.css")],
+  "/main.js": ["main.js", "text/javascript", publicFile("main.js")],
+  "/play.js": ["play.js", "text/javascript", publicFile("play.js")],
+  "/ui.js": ["ui.js", "text/javascript", publicFile("ui.js")],
+  "/scoring.js": ["scoring.js", "text/javascript", publicFile("scoring.js")],
 };
 
 const HEADERS = {
@@ -31,8 +31,11 @@ const redirect = (location) =>
 /** League ids in paths are whole numbers; anything else matches no league. */
 const leagueId = ({ id }) => (/^[1-9][0-9]{0,9}$/.test(id) ? Number(id) : null);
 
-/** Request handling, as options for Bun.serve. */
-export function createApp({ leagues, players, auth, mapsKey, baseUrl }) {
+/**
+ * Request handling, as options for Bun.serve. With `liveFiles`, public files
+ * are read from disk on every request, so changes show after a reload.
+ */
+export function createApp({ leagues, players, auth, mapsKey, baseUrl, liveFiles = false }) {
   const secure = baseUrl.startsWith("https:");
   // The __Host- prefix makes browsers refuse a cookie set by another subdomain.
   const prefix = secure ? "__Host-" : "";
@@ -165,8 +168,8 @@ export function createApp({ leagues, players, auth, mapsKey, baseUrl }) {
       const { pathname } = new URL(request.url);
       if (request.method !== "GET") return reply("Method not allowed", "text/plain", 405);
       if (!Object.hasOwn(FILES, pathname)) return reply("Not found", "text/plain", 404);
-      const [text, type] = FILES[pathname];
-      return reply(text, type);
+      const [name, type, text] = FILES[pathname];
+      return reply(liveFiles ? Bun.file(new URL(`../public/${name}`, import.meta.url)) : text, type);
     },
   };
 }

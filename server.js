@@ -31,6 +31,8 @@ Bun.serve({
   port,
   hostname: Bun.env.HOST || "0.0.0.0",
   ...createApp({
+    // `bun run dev`: serve public files from disk, so a reload shows changes.
+    liveFiles: Bun.env.LIVE_FILES === "1",
     leagues: createLeagues(db),
     players,
     auth: createAuth({

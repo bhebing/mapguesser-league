@@ -223,3 +223,12 @@ test("leagues are created, joined and managed through the API", async () => {
   expect((await post(`/api/leagues/${draft.id}/delete`, anna)).status).toBe(200);
   expect((await visit(`${base}/api/leagues/${id}`, anna)).status).toBe(200);
 });
+
+test("with live files, public files are read from disk on each request", async () => {
+  const live = Bun.serve({ port: 0, ...createApp({ players, leagues: null, auth: null, mapsKey: "", baseUrl: base, liveFiles: true }) });
+  const css = await fetch(`http://localhost:${live.port}/style.css`);
+  expect(css.headers.get("Content-Type")).toBe("text/css; charset=utf-8");
+  expect(await css.text()).toBe(await Bun.file(new URL("../public/style.css", import.meta.url)).text());
+  expect((await fetch(`http://localhost:${live.port}/src/app.js`)).status).toBe(404);
+  live.stop(true);
+});
