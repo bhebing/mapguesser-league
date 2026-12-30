@@ -1,25 +1,31 @@
 # mapguesser-league
 
-A private daily location-guessing league for friends: five timed Street View
-spots per day, the same for everyone, with one attempt, a daily winner and
-standings.
+Location-guessing leagues for friends. Any invited player can start a league:
+a few rounds of timed Street View spots, the same for everyone, each round
+played once, with a winner per round and final standings.
 
-## Run in GitHub Codespaces
+## Run on your own machine
 
-1. On GitHub, open Settings > Codespaces and add these secrets, with access for
-   this repository:
+1. Install [Bun](https://bun.sh), then run `bun install`.
+2. In Google Cloud, add `http://localhost:3000/auth/callback` to the OAuth
+   client's redirect URIs, and `http://localhost:3000/*` to the Maps key's
+   websites.
+3. Create a file `.env` in this folder (Git ignores it; Bun reads it):
 
-   | Secret | Value |
-   | --- | --- |
-   | `MAPS_API_KEY` | Google Maps key |
-   | `GOOGLE_CLIENT_ID` | OAuth client ID |
-   | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
-   | `ADMIN_EMAILS` | Google addresses of the admins, separated by commas |
+   ```
+   MAPS_API_KEY=...
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   ADMIN_EMAILS=you@gmail.com
+   START_ROUNDS_NOW=1
+   ```
 
-2. Stop and restart the codespace so it picks up new or changed secrets.
-3. Install Bun once per codespace: `npm install -g bun`.
-4. Run `bun install`, then `bun run start`.
-5. Open the address it prints. Keep the port private.
+4. Run `bun run start` and open http://localhost:3000.
+
+`START_ROUNDS_NOW=1` makes round 1 of a league open as soon as it is started,
+instead of at the next midnight, so you can try a league right away. Never set
+it on the server. The local database is `data/league.db`, separate from the
+server's.
 
 Run `bun test` for the tests.
 
@@ -51,8 +57,23 @@ service again.
 Admins are set with `ADMIN_EMAILS` and always have access. They invite and
 remove the other players at `/admin`, linked from the home screen. Removing a
 player ends their access right away; their past games stay in the standings.
-"Restart today" on the same page throws away today's spots and games and draws
-new ones, so everyone can play today again. A new day still starts at midnight.
+The same page lists every league; site admins can open, manage and delete any
+of them.
+
+## Leagues
+
+Any invited player can start a league and own one that has not finished yet;
+they can join any number of others. The owner picks the map, the number of
+rounds (1–10), how long a round lasts (1–3 days), spots per round, time per
+spot, and whether moving, panning and zooming are allowed. Settings can change
+until the owner starts the league. Round 1 then opens at the next midnight
+(Dutch time) and the rounds follow each other. Players join with the league's
+join link until the last round opens; only invited players can use it.
+
+Standings count the total points of the closed rounds; round wins break ties.
+The owner can make a new join link, remove members (their results stay) and
+restart the open round, which throws away its spots and games and draws new
+ones.
 
 `ALLOWED_EMAILS`, the former allow list, is still read once: while no players
 have been invited yet, its addresses are added. After that it can be removed.
@@ -70,17 +91,17 @@ Never commit keys, secrets or email addresses to this repository.
 
 | Variable | Use |
 | --- | --- |
-| `BASE_URL` | Public address of the app, needed outside Codespaces |
+| `BASE_URL` | Public address of the app, needed anywhere but on your own machine |
 | `PORT` | Port to listen on, 3000 by default |
 | `HOST` | Address to listen on, all addresses by default |
+| `START_ROUNDS_NOW` | `1` opens round 1 at once instead of at midnight; only for trying things out |
 | `DATA_DIR` | Folder for the database, `data` by default |
 
 ## Game data
 
-The server keeps players, league settings, daily spots and guesses in
+The server keeps players, leagues, their rounds and spots, and guesses in
 `data/league.db` (SQLite, not in Git). Delete that file and restart the server
-to start over with the defaults from `src/league.js`. Places per map are listed
-in `src/maps.js`.
+to start over. Places per map are listed in `src/maps.js`.
 
 To change the schema, append a function to `MIGRATIONS` in `src/db.js` that
 upgrades the data in place, with a test in `test/db.test.js`. Never edit one

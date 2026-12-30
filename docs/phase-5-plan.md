@@ -1,6 +1,6 @@
 # Phase 5: leagues that players start
 
-Agreed plan, December 2026. Not started yet.
+Agreed plan, December 2026. Phase 5a is built; 5b and 5c are next.
 
 ## Goal
 
@@ -73,14 +73,17 @@ moving, so with panning off, moving is off too.
 - New table `league_member`: league, player, joined.
 - `day`, `round`, `game` and `guess` are already per league and keep their
   data (renamed along with step 1).
-- The existing league becomes **finished**, with its days as its rounds, all
-  current players as members and the site admin as owner. As with every
-  migration, the server saves a copy of the database first.
+- The existing league becomes a league with its days as its rounds and all
+  current players as members. It has no owner, because the database does not
+  know who the site admin is; site admins manage every league anyway. Its
+  status follows from its rounds: it finishes when its last day closes. As
+  with every migration, the server saves a copy of the database first.
 
 ## Phase 5a: leagues
 
 1. Rename in the code: round → spot, day → round.
-2. Migration 4, with tests that upgrade a copy of real data.
+2. Migration 4, with tests that upgrade a copy of real data. (Steps 1 and 2
+   are one change: renaming the tables is the migration.)
 3. Server: create a league, edit a draft, start, delete a draft; join via the
    code; remove members; standings per league. Check the one-league limit and
    every setting on the server.
