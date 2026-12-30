@@ -138,11 +138,14 @@ details table { margin: 4px auto 12px; }
 /* Settings form */
 .settings { display: flex; flex-direction: column; gap: 14px; width: min(520px, 100%); text-align: left; }
 .field { display: flex; flex-direction: column; gap: 4px; }
-.field input, .field select { padding: 8px; font: inherit; }
+.field input, .field select { height: 40px; padding: 0 8px; font: inherit; }
 .field small, fieldset small { color: #6b7580; }
-.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+/* Aligned at the top, because only some fields have a hint below them. */
+.row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
 .row .field { flex: 1 1 120px; }
-.check { display: flex; align-items: center; gap: 6px; padding-bottom: 8px; }
+.check { display: flex; align-items: center; gap: 6px; }
+/* A check box in a row lines up with the inputs beside it, below their labels. */
+.row .check { height: 40px; margin-top: calc(1lh + 4px); }
 fieldset { display: flex; flex-direction: column; gap: 10px; border: 1px solid #d5dbe1; border-radius: 6px; }
 .presets, .switches { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .preset { padding: 6px 12px; background: white; border: 1px solid #d5dbe1; border-radius: 16px; }
