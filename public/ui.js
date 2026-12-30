@@ -50,14 +50,14 @@ export const formatSeconds = (seconds) => `${Math.round(seconds)} s`;
 export const formatDay = (ms) =>
   new Date(ms).toLocaleDateString("en-GB", { timeZone: TIME_ZONE, weekday: "long", day: "numeric", month: "long" });
 
-/** "Wednesday 30 December", or with a time when it is not midnight: "Wednesday 30 December, 14:05". */
-export function formatOpens(ms) {
-  const time = new Date(ms).toLocaleTimeString("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" });
-  return time === "00:00" ? formatDay(ms) : `${formatDay(ms)}, ${time}`;
-}
+const timeOf = (ms) =>
+  new Date(ms).toLocaleTimeString("en-GB", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit" });
 
-/** A closing time at midnight belongs to the day before: "the end of Wednesday 30 December". */
-export const formatCloses = (ms) => `the end of ${formatDay(ms - 1)}`;
+/** "Wednesday 30 December", with the time when it is not midnight: "Wednesday 30 December, 14:05". */
+export const formatOpens = (ms) => (timeOf(ms) === "00:00" ? formatDay(ms) : `${formatDay(ms)}, ${timeOf(ms)}`);
+
+/** Closing at midnight belongs to the day before: "the end of Wednesday 30 December". */
+export const formatCloses = (ms) => (timeOf(ms) === "00:00" ? `the end of ${formatDay(ms - 1)}` : formatOpens(ms));
 
 /** A table with a caption; rows are { cells, me }. */
 export function table(caption, headings, rows) {

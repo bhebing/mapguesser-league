@@ -32,8 +32,11 @@ Draft  ──Start──▶  Waiting   ──midnight──▶  Round 1 … Roun
 - **Draft:** the owner chooses the settings and shares the join link.
   Settings can only change in draft; after the start they are fixed, so
   everyone plays under the same rules.
-- **Start:** round 1 opens at the next midnight (Europe/Amsterdam), and each
-  round follows the previous one directly.
+- **Start:** the owner chooses. *Start now*: round 1 opens at once and every
+  round lasts exactly 24 hours per day of its length. *Start at midnight*:
+  round 1 opens at the next midnight (Europe/Amsterdam) and rounds run from
+  midnight to midnight. Either way each round follows the previous one
+  directly.
 - **Joining:** possible until the last round opens. A missed round scores 0.
 - **Finished:** the final standings, the winner and all rounds stay
   viewable.

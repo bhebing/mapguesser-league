@@ -20,7 +20,7 @@ beforeAll(async () => {
   players.addMember("ben@example.com");
   server.reload(
     createApp({
-      leagues: createLeagues(db, { startNow: true }),
+      leagues: createLeagues(db),
       players,
       auth: provider.authFor(base),
       mapsKey: "maps-key",
@@ -44,7 +44,7 @@ async function friendsLeague() {
   const ben = (await signIn({ sub: "2", email: "ben@example.com", name: "Ben" })).cookie;
   const { id, joinCode } = await (await post("/api/leagues", anna, { name: "Friends" })).json();
   await post(`/api/join/${joinCode}`, ben);
-  await post(`/api/leagues/${id}/start`, anna);
+  await post(`/api/leagues/${id}/start`, anna, { from: "now" });
   friendsId = id;
   return id;
 }
@@ -214,7 +214,8 @@ test("leagues are created, joined and managed through the API", async () => {
   const casId = home.player.id;
   const removed = await post(`/api/leagues/${draft.id}/members/remove`, ben, { playerId: casId });
   expect((await removed.json()).members.map((m) => m.name)).toEqual(["Ben"]);
-  const started = await (await post(`/api/leagues/${draft.id}/start`, ben)).json();
+  expect((await post(`/api/leagues/${draft.id}/start`, ben, { from: "soon" })).status).toBe(400);
+  const started = await (await post(`/api/leagues/${draft.id}/start`, ben, { from: "now" })).json();
   expect(started.status).toBe("running");
   expect((await post(`/api/leagues/${draft.id}/delete`, ben)).status).toBe(409);
   const all = await (await visit(`${base}/api/admin/leagues`, anna)).json();

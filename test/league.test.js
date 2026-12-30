@@ -9,6 +9,7 @@ const DAY = 24 * HOUR;
 const NOON = Date.parse("2026-12-28T12:00:00+01:00");
 const MIDNIGHT = Date.parse("2026-12-29T00:00:00+01:00");
 const FAR = { lat: 0, lng: 0 };
+const MIDNIGHT_START = { from: "midnight" };
 let clock, leagues, anna, ben, cas, admin;
 
 beforeEach(() => {
@@ -28,7 +29,7 @@ beforeEach(() => {
 function league(settings = {}) {
   const { id, joinCode } = leagues.create(anna, { name: "Friends", ...settings });
   leagues.join(ben, joinCode);
-  leagues.start(anna, id);
+  leagues.start(anna, id, MIDNIGHT_START);
   clock = MIDNIGHT + HOUR;
   return id;
 }
@@ -75,10 +76,10 @@ test("rounds follow each other from the next midnight", () => {
     opensAt: Date.parse("2027-03-29T00:00:00+02:00"),
     closesAt: Date.parse("2027-03-30T00:00:00+02:00"),
   });
-  // Starting now: the first round counts today as its first day.
-  expect(roundWindows(NOON, 2, 2, true)).toEqual([
-    { number: 1, opensAt: NOON, closesAt: MIDNIGHT + DAY },
-    { number: 2, opensAt: MIDNIGHT + DAY, closesAt: MIDNIGHT + 3 * DAY },
+  // Started now: exactly 24 hours a day, whatever the clock says.
+  expect(roundWindows(NOON, 2, 2, "now")).toEqual([
+    { number: 1, opensAt: NOON, closesAt: NOON + 2 * DAY },
+    { number: 2, opensAt: NOON + 2 * DAY, closesAt: NOON + 4 * DAY },
   ]);
 });
 
@@ -140,7 +141,7 @@ test("a player can own one league that has not finished, and join any number", (
   const other = leagues.create(ben, { name: "Ben's" });
   leagues.join(anna, other.joinCode);
   leagues.join(ben, joinCode);
-  leagues.start(anna, id);
+  leagues.start(anna, id, MIDNIGHT_START);
   clock = MIDNIGHT + DAY;
   expect(leagues.list(anna.id)).toMatchObject({
     canCreate: true,
@@ -156,7 +157,7 @@ test("a league goes from draft to waiting, running and finished", () => {
   leagues.join(ben, joinCode);
   expect(() => leagues.openGame(anna, id)).toThrow("No round is open");
 
-  expect(leagues.start(anna, id)).toMatchObject({
+  expect(leagues.start(anna, id, MIDNIGHT_START)).toMatchObject({
     status: "waiting",
     roundCount: 2,
     firstOpensAt: MIDNIGHT,
@@ -164,7 +165,7 @@ test("a league goes from draft to waiting, running and finished", () => {
     openRound: null,
   });
   expect(() => leagues.update(anna, id, { rounds: 3 })).toThrow("cannot change");
-  expect(() => leagues.start(anna, id)).toThrow("already started");
+  expect(() => leagues.start(anna, id, MIDNIGHT_START)).toThrow("already started");
   expect(() => leagues.openGame(anna, id)).toThrow("No round is open");
 
   clock = MIDNIGHT + HOUR;
@@ -179,6 +180,26 @@ test("a league goes from draft to waiting, running and finished", () => {
   expect(done).toMatchObject({ status: "finished", openRound: null, winner: { name: "anna", points: 15_000 } });
   expect(done.history.map((round) => round.number)).toEqual([2, 1]);
   expect(() => leagues.openGame(anna, id)).toThrow("No round is open");
+});
+
+test("an owner can start now, and rounds then last exactly their length", () => {
+  const { id, joinCode } = leagues.create(anna, { name: "Now", rounds: 2 });
+  leagues.join(ben, joinCode);
+  expect(() => leagues.start(anna, id, {})).toThrow("Start now or at midnight");
+  expect(() => leagues.start(anna, id, { from: "tomorrow" })).toThrow("Start now or at midnight");
+  expect(() => leagues.start(ben, id, { from: "now" })).toThrow("Only the owner");
+  expect(leagues.start(anna, id, { from: "now" })).toMatchObject({
+    status: "running",
+    firstOpensAt: NOON,
+    lastClosesAt: NOON + 2 * DAY,
+    openRound: { number: 1, status: "new", closesAt: NOON + DAY },
+  });
+  expect(play(ben, id)).toMatchObject({ total: 25_000, finished: true });
+  clock = NOON + DAY;
+  expect(leagues.view(anna, id)).toMatchObject({ status: "running", openRound: { number: 2 } });
+  expect(leagues.view(anna, id).standings[0]).toMatchObject({ name: "ben", points: 25_000 });
+  clock = NOON + 2 * DAY;
+  expect(leagues.view(anna, id).status).toBe("finished");
 });
 
 test("only invited players with the link join, until the last round opens", () => {
@@ -199,7 +220,7 @@ test("only invited players with the link join, until the last round opens", () =
   const fresh = leagues.newJoinCode(anna, id).joinCode;
   expect(() => leagues.invitation(ben, joinCode)).toThrow("does not work");
   expect(() => leagues.invitation(ben, undefined)).toThrow("does not work");
-  leagues.start(anna, id);
+  leagues.start(anna, id, MIDNIGHT_START);
   clock = MIDNIGHT + HOUR;
   expect(leagues.join(ben, fresh)).toEqual({ id });
   clock = MIDNIGHT + DAY + HOUR;
@@ -213,7 +234,7 @@ test("members see a league, the owner and site admins manage it", () => {
   expect(leagues.view(ben, id)).toMatchObject({ canManage: false, joinCode: null, member: true });
   for (const action of [
     () => leagues.update(ben, id, { rounds: 2 }),
-    () => leagues.start(ben, id),
+    () => leagues.start(ben, id, MIDNIGHT_START),
     () => leagues.remove(ben, id),
     () => leagues.newJoinCode(ben, id),
     () => leagues.removeMember(ben, id, anna.id),
@@ -221,7 +242,7 @@ test("members see a league, the owner and site admins manage it", () => {
   ]) {
     expect(action).toThrow("Only the owner");
   }
-  for (const action of [() => leagues.view(cas, id), () => leagues.start(cas, id), () => leagues.openGame(cas, id)]) {
+  for (const action of [() => leagues.view(cas, id), () => leagues.start(cas, id, MIDNIGHT_START), () => leagues.openGame(cas, id)]) {
     expect(action).toThrow("Unknown league");
   }
   expect(() => leagues.view(anna, null)).toThrow("Unknown league");

@@ -134,7 +134,9 @@ export function createApp({ leagues, players, auth, mapsKey, baseUrl }) {
         GET: api(({ player, params }) => leagues.view(player, leagueId(params))),
         POST: api(({ player, params, body }) => leagues.update(player, leagueId(params), body)),
       },
-      "/api/leagues/:id/start": { POST: api(({ player, params }) => leagues.start(player, leagueId(params))) },
+      "/api/leagues/:id/start": {
+        POST: api(({ player, params, body }) => leagues.start(player, leagueId(params), body)),
+      },
       "/api/leagues/:id/delete": { POST: api(({ player, params }) => leagues.remove(player, leagueId(params))) },
       "/api/leagues/:id/code": {
         POST: api(({ player, params }) => leagues.newJoinCode(player, leagueId(params))),

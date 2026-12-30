@@ -31,8 +31,7 @@ Bun.serve({
   port,
   hostname: Bun.env.HOST || "0.0.0.0",
   ...createApp({
-    // For trying leagues out locally: round 1 opens at once instead of at midnight.
-    leagues: createLeagues(db, { startNow: Bun.env.START_ROUNDS_NOW === "1" }),
+    leagues: createLeagues(db),
     players,
     auth: createAuth({
       clientId: Bun.env.GOOGLE_CLIENT_ID.trim(),

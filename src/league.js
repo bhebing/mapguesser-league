@@ -61,18 +61,27 @@ export function dayWindow(now) {
   return { opensAt: localMidnight(year, month, day), closesAt: localMidnight(year, month, day + 1) };
 }
 
+const HOUR_MS = 3_600_000;
+
 /**
- * When the rounds of a league started at `now` open and close: back to back,
- * from the next midnight. With `startNow` (for trying things out locally),
- * round 1 opens at once and counts today as its first day.
+ * When the rounds of a league started at `now` open and close, back to back.
+ * "midnight": from the next midnight, each round ending at midnight.
+ * "now": from this moment, each round exactly 24 hours per day long.
  */
-export function roundWindows(now, rounds, roundDays, startNow = false) {
+export function roundWindows(now, rounds, roundDays, from) {
+  if (from === "now") {
+    const length = roundDays * 24 * HOUR_MS;
+    return Array.from({ length: rounds }, (_, i) => ({
+      number: i + 1,
+      opensAt: now + i * length,
+      closesAt: now + (i + 1) * length,
+    }));
+  }
   const { year, month, day } = wallClock(now);
-  const firstDay = startNow ? day : day + 1;
   return Array.from({ length: rounds }, (_, i) => ({
     number: i + 1,
-    opensAt: startNow && i === 0 ? now : localMidnight(year, month, firstDay + i * roundDays),
-    closesAt: localMidnight(year, month, firstDay + (i + 1) * roundDays),
+    opensAt: localMidnight(year, month, day + 1 + i * roundDays),
+    closesAt: localMidnight(year, month, day + 1 + (i + 1) * roundDays),
   }));
 }
 
@@ -154,7 +163,7 @@ const statusOrder = { running: 0, waiting: 1, draft: 2, finished: 3 };
  * round has spots and each member plays it once. `actor` is the signed-in
  * player: { id, admin }. Site admins can see and manage every league.
  */
-export function createLeagues(db, { now = Date.now, startNow = false } = {}) {
+export function createLeagues(db, { now = Date.now } = {}) {
   const getLeague = (id) =>
     Number.isInteger(id) ? db.query("SELECT * FROM league WHERE id = ?").get(id) : null;
   const roundsOf = (leagueId) =>
@@ -493,16 +502,17 @@ export function createLeagues(db, { now = Date.now, startNow = false } = {}) {
       return view(actor, getLeague(league.id));
     },
 
-    /** Plans the rounds from the next midnight and draws all their spots. */
-    start(actor, leagueId) {
+    /** Plans the rounds, from now or from the next midnight, and draws all their spots. */
+    start(actor, leagueId, { from } = {}) {
       const league = managedLeague(actor, leagueId);
+      if (from !== "now" && from !== "midnight") throw new GameError(400, "Start now or at midnight");
       return db.transaction(() => {
         if (roundsOf(league.id).length > 0) throw new GameError(409, "This league has already started");
         const used = new Set();
         const insert = db.query(
           "INSERT INTO round (league_id, number, opens_at, closes_at) VALUES (?, ?, ?, ?) RETURNING id",
         );
-        for (const round of roundWindows(now(), league.rounds, league.round_days, startNow)) {
+        for (const round of roundWindows(now(), league.rounds, league.round_days, from)) {
           const { id } = insert.get(league.id, round.number, round.opensAt, round.closesAt);
           drawSpots(league, id, used);
         }

@@ -17,15 +17,11 @@ played once, with a winner per round and final standings.
    GOOGLE_CLIENT_ID=...
    GOOGLE_CLIENT_SECRET=...
    ADMIN_EMAILS=you@gmail.com
-   START_ROUNDS_NOW=1
    ```
 
 4. Run `bun run start` and open http://localhost:3000.
 
-`START_ROUNDS_NOW=1` makes round 1 of a league open as soon as it is started,
-instead of at the next midnight, so you can try a league right away. Never set
-it on the server. The local database is `data/league.db`, separate from the
-server's.
+The local database is `data/league.db`, separate from the server's.
 
 Run `bun test` for the tests.
 
@@ -66,8 +62,10 @@ Any invited player can start a league and own one that has not finished yet;
 they can join any number of others. The owner picks the map, the number of
 rounds (1–10), how long a round lasts (1–3 days), spots per round, time per
 spot, and whether moving, panning and zooming are allowed. Settings can change
-until the owner starts the league. Round 1 then opens at the next midnight
-(Dutch time) and the rounds follow each other. Players join with the league's
+until the owner starts the league, either now or at the next midnight (Dutch
+time). Started now, every round lasts exactly 24 hours per day from the start;
+started at midnight, rounds run from midnight to midnight. Either way the
+rounds follow each other. Players join with the league's
 join link until the last round opens; only invited players can use it.
 
 Standings count the total points of the closed rounds; round wins break ties.
@@ -94,7 +92,6 @@ Never commit keys, secrets or email addresses to this repository.
 | `BASE_URL` | Public address of the app, needed anywhere but on your own machine |
 | `PORT` | Port to listen on, 3000 by default |
 | `HOST` | Address to listen on, all addresses by default |
-| `START_ROUNDS_NOW` | `1` opens round 1 at once instead of at midnight; only for trying things out |
 | `DATA_DIR` | Folder for the database, `data` by default |
 
 ## Game data

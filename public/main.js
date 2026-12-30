@@ -170,7 +170,7 @@ function showHome() {
 function intro(league) {
   if (league.status === "draft") {
     return league.canManage
-      ? "Not started yet. Share the join link, then start the league when everyone is in."
+      ? "Not started yet. Share the join link, then start the league: now, or at midnight."
       : "Not started yet. The owner starts the league when everyone is in.";
   }
   if (league.status === "waiting") return `Round 1 opens on ${formatOpens(league.firstOpensAt)}.`;
@@ -289,14 +289,20 @@ function manage(league) {
         { class: "buttons" },
         h("button", { type: "button", text: "Edit settings", onclick: () => go(`/?league=${league.id}&edit`) }),
         action(
-          "Start the league",
+          "Start now",
           async () => {
-            const when = "Round 1 opens at midnight. After that the settings cannot change.";
-            if (!confirm(`Start ${league.name}? ${when}`)) return;
-            reload(await api(`leagues/${league.id}/start`, {}));
+            const hours = league.roundDays * 24;
+            const when = `Round 1 opens now, and each round lasts exactly ${hours} hours.`;
+            if (!confirm(`Start ${league.name}? ${when} After that the settings cannot change.`)) return;
+            reload(await api(`leagues/${league.id}/start`, { from: "now" }));
           },
           { class: "primary" },
         ),
+        action("Start at midnight", async () => {
+          const when = "Round 1 opens at midnight, and rounds run from midnight to midnight.";
+          if (!confirm(`Start ${league.name}? ${when} After that the settings cannot change.`)) return;
+          reload(await api(`leagues/${league.id}/start`, { from: "midnight" }));
+        }),
         action("Delete", async () => {
           if (!confirm(`Delete ${league.name}?`)) return;
           await api(`leagues/${league.id}/delete`, {});
@@ -519,7 +525,7 @@ function showForm(league) {
   show(
     link(league ? `/?league=${league.id}` : "/", "← Back", { class: "back" }),
     h("h1", { text: league ? `Settings of ${league.name}` : "Start a league" }),
-    !league && h("p", { class: "muted", text: "Rounds open at midnight and follow each other. You can change the settings until you start the league." }),
+    !league && h("p", { class: "muted", text: "You can change the settings until you start the league. Then you choose: start now, or at midnight." }),
     form,
   );
   if (!league) name.focus();
