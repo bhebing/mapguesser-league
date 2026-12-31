@@ -92,7 +92,7 @@ test("settings are checked, with defaults for what is left out", () => {
     rounds: 5,
     roundDays: 1,
     spotsPerRound: 5,
-    secondsPerSpot: 60,
+    secondsPerSpot: 120,
     moving: true,
     panning: true,
     zooming: true,
@@ -315,7 +315,7 @@ test("a game can be resumed, but the clock keeps running", () => {
   const id = league();
   const { id: gameId } = leagues.openGame(anna, id);
   start(anna, gameId);
-  clock += 50_000;
+  clock += 110_000;
   expect(leagues.openGame(anna, id).id).toBe(gameId);
   expect(leagues.currentSpot(anna.id, gameId).number).toBe(1);
   expect(leagues.startSpot(anna.id, gameId, { number: 1, candidate: 0 }).remainingMs).toBe(10_000);
@@ -346,12 +346,12 @@ test("no pin and late guesses score nothing", () => {
   const id = league();
   const { id: gameId } = leagues.openGame(anna, id);
   const { number } = start(anna, gameId);
-  clock += 60_000;
+  clock += 120_000;
   expect(leagues.submitGuess(anna.id, gameId, { number, pin: null, distance: null }).score).toBe(0);
   const second = start(anna, gameId);
-  clock += 66_000;
+  clock += 126_000;
   const late = leagues.submitGuess(anna.id, gameId, { number: second.number, pin: second.spot, distance: 0 });
-  expect(late).toMatchObject({ score: 0, late: true, seconds: 60 });
+  expect(late).toMatchObject({ score: 0, late: true, seconds: 120 });
 });
 
 test("the end of a round also ends a spot that is being played", () => {

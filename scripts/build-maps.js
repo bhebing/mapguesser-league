@@ -206,7 +206,10 @@ async function build() {
   const big = towns.filter((town) => covered.has(town.country) && town.population >= KINDS.world.minPopulation);
   jobs.push({ id: "world", name: "World", group: "regions", kind: "world", towns: big });
   for (const [id, [code, name]] of Object.entries(CONTINENTS)) {
-    const inside = big.filter((town) => countries.get(town.country)?.continent === code);
+    // GeoNames puts all of Russia in Europe; Europe ends at the Urals.
+    const inside = big.filter(
+      (town) => countries.get(town.country)?.continent === code && !(id === "europe" && town.lng > 60),
+    );
     jobs.push({ id, name, group: "regions", kind: "continent", towns: inside });
   }
   for (const code of COUNTRIES) {

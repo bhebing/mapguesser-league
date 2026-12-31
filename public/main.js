@@ -359,7 +359,7 @@ function showLeague(league, notice) {
     message(intro(league)),
     canPlay &&
       action(
-        round.status === "playing" ? "Continue" : "Play",
+        round.status === "playing" ? "Resume" : "Play",
         async () => {
           screen.hidden = true;
           try {
@@ -395,7 +395,7 @@ function showForm(league) {
     rounds: 5,
     roundDays: 1,
     spotsPerRound: 5,
-    secondsPerSpot: 60,
+    secondsPerSpot: 120,
     moving: true,
     panning: true,
     zooming: true,
@@ -443,7 +443,7 @@ function showForm(league) {
     max: 300,
     step: 1,
     required: true,
-    value: String(values.secondsPerSpot ?? 60),
+    value: String(values.secondsPerSpot ?? 120),
     disabled: values.secondsPerSpot === null,
   });
   const noLimit = h("input", {

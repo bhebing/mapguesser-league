@@ -20,3 +20,22 @@ export function pointNear([lat, lng], radiusKm, random = Math.random) {
     lng: lng + (distance * Math.sin(angle)) / (KM_PER_DEGREE * Math.cos((lat * Math.PI) / 180)),
   };
 }
+
+/**
+ * The area most of a map's places are in, for the guess map to start on:
+ * { south, west, north, east }, leaving out the outer 4% on each side (such as
+ * Alaska and Hawaii for the United States). Maps spread over the world (World,
+ * Famous places) have none; the guess map shows the whole world for them.
+ */
+const boundsCache = new Map();
+export function mapBounds(id) {
+  if (id === "world" || MAPS[id]?.group !== "regions" && MAPS[id]?.group !== "countries") return null;
+  if (!boundsCache.has(id)) {
+    const { places } = MAPS[id];
+    const lats = places.map(([lat]) => lat).sort((a, b) => a - b);
+    const lngs = places.map(([, lng]) => lng).sort((a, b) => a - b);
+    const at = (list, share) => list[Math.min(list.length - 1, Math.floor(list.length * share))];
+    boundsCache.set(id, { south: at(lats, 0.04), west: at(lngs, 0.04), north: at(lats, 0.96), east: at(lngs, 0.96) });
+  }
+  return boundsCache.get(id);
+}

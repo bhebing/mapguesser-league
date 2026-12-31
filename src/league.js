@@ -1,5 +1,5 @@
 import { distanceKm, scoreFor } from "../public/scoring.js";
-import { MAPS, pointNear } from "./maps.js";
+import { MAPS, mapBounds, pointNear } from "./maps.js";
 
 // Start points per spot. The first one with imagery is used, so the others are backups.
 const CANDIDATES_PER_SPOT = 6;
@@ -16,7 +16,7 @@ export const DEFAULT_SETTINGS = {
   rounds: 5,
   roundDays: 1,
   spotsPerRound: 5,
-  secondsPerSpot: 60, // null means no limit
+  secondsPerSpot: 120, // null means no limit
   moving: true,
   panning: true,
   zooming: true,
@@ -389,6 +389,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
       id: league.id,
       ...settingsOf(league),
       mapName: mapOf(league.map).name,
+      bounds: mapBounds(league.map),
       status,
       owner: league.owner_id ? db.query("SELECT id, name FROM player WHERE id = ?").get(league.owner_id) : null,
       member,

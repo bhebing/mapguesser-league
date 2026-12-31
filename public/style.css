@@ -26,11 +26,12 @@ aside {
 }
 /* Expanded after a guess, and on hover (mouse) or tap (touch). */
 aside.revealed { width: 640px; height: 480px; opacity: 1; }
+/* Keep in step with showStartView in play.js. */
 @media (hover: hover) {
-  aside:hover { width: 640px; height: 480px; opacity: 1; }
+  aside:hover { width: min(960px, 65vw); height: min(720px, 70vh); opacity: 1; }
 }
 @media (hover: none) {
-  aside:focus-within { width: 640px; height: 480px; opacity: 1; }
+  aside:focus-within { width: min(960px, 65vw); height: min(720px, 70vh); opacity: 1; }
 }
 
 #map { flex: 1; min-height: 0; }

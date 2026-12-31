@@ -3,7 +3,8 @@ import { distanceKm } from "/scoring.js";
 import { $, api, formatKm, formatPoints } from "/ui.js";
 
 const SEARCH_RADIUS_M = 1000;
-const WORLD_VIEW = { center: { lat: 20, lng: 0 }, zoom: 1 };
+// The inhabited part of the world, for World and as a fallback.
+const WORLD_BOUNDS = { south: -45, west: -130, north: 65, east: 150 };
 
 const hud = $("#hud");
 const panel = $("aside");
@@ -34,7 +35,9 @@ function loadGoogleMaps(mapsKey) {
 
 function createMaps() {
   map = new google.maps.Map($("#map"), {
-    ...WORLD_VIEW,
+    center: { lat: 20, lng: 0 },
+    zoom: 2,
+    isFractionalZoomEnabled: true,
     clickableIcons: false,
     streetViewControl: false,
     mapTypeControl: false,
@@ -67,6 +70,7 @@ function createMaps() {
     button.disabled = false;
   });
   $("#to-start").addEventListener("click", () => spot && panorama.setPano(spot.pano));
+  $("#pause").addEventListener("click", pause);
   // Without panning, the blocker covers Street View; the wheel can still zoom if allowed.
   blocker.addEventListener(
     "wheel",
@@ -119,6 +123,36 @@ async function findSpot(candidates) {
   throw new Error("No Street View imagery found");
 }
 
+/**
+ * Shows the map's area as it fits the guess map when it is large (on hover), so
+ * the small map shows its middle. Computed, because fitBounds would fit the small size.
+ */
+function showStartView() {
+  const { south, west, north, east } = game.league.bounds ?? WORLD_BOUNDS;
+  // Keep in step with the large size of aside in style.css, minus status and button.
+  const width = Math.min(960, innerWidth * 0.65) - 16;
+  const height = Math.min(720, innerHeight * 0.7) - 90;
+  const y = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const lngSpan = Math.max(0.05, (east - west + 360) % 360 || 360);
+  const ySpan = Math.max(0.001, y(north) - y(south));
+  const margin = 1.2;
+  const zoom = Math.min(
+    Math.log2((width * 360) / (256 * lngSpan * margin)),
+    Math.log2((height * 2 * Math.PI) / (256 * ySpan * margin)),
+    12,
+  );
+  const midY = (y(north) + y(south)) / 2;
+  map.setCenter({ lat: (Math.atan(Math.exp(midY)) * 360) / Math.PI - 90, lng: west + lngSpan / 2 });
+  map.setZoom(Math.max(1, Math.floor(zoom * 4) / 4));
+}
+
+/** Back to the league page, to resume later. The clock of a started spot keeps running. */
+function pause() {
+  const running = spot?.phase === "guessing" && spot.deadline;
+  if (running && !confirm("The clock of this spot keeps running while you are away. Pause anyway?")) return;
+  exit(running ? "Paused. The clock of your current spot is still running." : "Paused. Resume whenever you like.");
+}
+
 /** Back to the league page: when done, or when the round closed or was restarted. */
 function exit(message) {
   clearInterval(countdown);
@@ -156,17 +190,19 @@ async function playSpot() {
   timer.classList.remove("urgent");
   $("#to-start").disabled = true;
   for (const item of [guessMarker, answerMarker, line]) item.setMap(null);
-  map.setCenter(WORLD_VIEW.center);
-  map.setZoom(WORLD_VIEW.zoom);
+  showStartView();
   panorama.setVisible(false);
+  const current = game;
 
   try {
     const { number, of, candidates, total } = await api(`games/${game.id}/spot`);
+    if (game !== current) return; // Paused meanwhile.
     $("#total").textContent = `${formatPoints(total)} points`;
     $("#round").textContent = `Spot ${number} of ${of}`;
     const found = await findSpot(candidates);
     // After a reload the clock of a started spot has kept running.
     const { remainingMs } = await api(`games/${game.id}/start`, { number, candidate: found.candidate });
+    if (game !== current) return;
 
     spot = { number, of, ...found, pin: null, phase: "guessing" };
     panorama.setPano(found.pano);
@@ -179,6 +215,7 @@ async function playSpot() {
     button.onclick = submit;
     startCountdown(remainingMs);
   } catch (error) {
+    if (game !== current) return;
     failed(error, "Could not load this spot.", playSpot);
   }
 }
@@ -207,6 +244,7 @@ async function submit() {
 
   try {
     const result = await api(`games/${game.id}/guess`, { number, pin, distance });
+    if (!spot) return; // Paused meanwhile; the guess counts.
     reveal(result, distance);
   } catch (error) {
     if (!spot) return; // Already left the game.
