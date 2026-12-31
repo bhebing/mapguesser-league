@@ -115,7 +115,7 @@ export function createApp({ leagues, players, auth, mapsKey, baseUrl, liveFiles 
       },
       "/api/home": {
         // The Maps key is visible in the browser anyway; restrict it in Google Cloud.
-        GET: api(({ player }) => ({ player, mapsKey, maps: MAP_CHOICES, ...leagues.list(player.id) })),
+        GET: api(({ player }) => ({ player, mapsKey, maps: MAP_CHOICES, ...leagues.list(player.id, player.admin) })),
       },
       "/api/members": {
         GET: admin(() => ({ members: players.members() })),

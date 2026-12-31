@@ -63,8 +63,8 @@ of them.
 
 ## Leagues
 
-Any invited player can start a league and own one that has not finished yet;
-they can join any number of others. The owner picks the map, the number of
+Any invited player can start a league and own one that has not finished yet
+(admins any number); they can join any number of others. The owner picks the map, the number of
 rounds (1–10), how long a round lasts (1–3 days), spots per round, time per
 spot, and whether moving, panning and zooming are allowed. Settings can change
 until the owner starts the league, either now or at the next midnight (Dutch

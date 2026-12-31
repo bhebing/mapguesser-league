@@ -64,7 +64,7 @@ moving, so with panning off, moving is off too.
 - **Standings:** total points over all rounds; round wins break ties.
 - **One league per owner:** a player can own one league that is in draft or
   running. After it finishes, or after deleting a draft, they can start a new
-  one. Joining other leagues has no limit. This keeps Maps costs in check:
+  one. Joining other leagues has no limit. Site admins may own any number. This keeps Maps costs in check:
   the most a league can cost is rounds × spots per player, known up front.
 - **Access:** a join link only works for players who are already invited to
   the site. The site admin page keeps deciding who can sign in at all.

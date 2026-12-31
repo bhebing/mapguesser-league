@@ -131,10 +131,15 @@ test("settings are checked, with defaults for what is left out", () => {
   });
 });
 
-test("a player can own one league that has not finished, and join any number", () => {
+test("a player can own one league that has not finished (admins any number), and join any number", () => {
   const first = leagues.create(anna, { name: "First" });
   expect(leagues.list(anna.id).canCreate).toBe(false);
   expect(() => leagues.create(anna, { name: "Second" })).toThrow("already run a league");
+
+  // Site admins may run any number of leagues.
+  leagues.create(admin, { name: "Admin one" });
+  leagues.create(admin, { name: "Admin two" });
+  expect(leagues.list(admin.id, true).canCreate).toBe(true);
 
   leagues.remove(anna, first.id);
   const { id, joinCode } = leagues.create(anna, { name: "Second", rounds: 1 });

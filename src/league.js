@@ -208,7 +208,8 @@ export function createLeagues(db, { now = Date.now } = {}) {
     return league;
   }
 
-  /** Whether the player owns a league that has not finished. */
+  /** Whether the player may not start another league: they own one that has not finished. Site admins may own any number. */
+  const atLeagueLimit = (player) => !player.admin && ownsUnfinished(player.id);
   const ownsUnfinished = (playerId) =>
     db
       .query("SELECT id FROM league WHERE owner_id = ?")
@@ -428,7 +429,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
 
   return {
     /** The player's leagues, most relevant first, and whether they can start one. */
-    list(playerId) {
+    list(playerId, admin = false) {
       const leagues = db
         .query(
           `SELECT league.* FROM league JOIN league_member ON league_id = league.id
@@ -452,7 +453,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
           };
         })
         .sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
-      return { leagues, canCreate: !ownsUnfinished(playerId) };
+      return { leagues, canCreate: !atLeagueLimit({ id: playerId, admin }) };
     },
 
     /** Every league, for the site admin page. */
@@ -470,7 +471,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
     create(actor, input) {
       const settings = checkSettings(input);
       return db.transaction(() => {
-        if (ownsUnfinished(actor.id)) {
+        if (atLeagueLimit(actor)) {
           throw new GameError(409, "You already run a league. You can start a new one when it has finished.");
         }
         const { id } = db

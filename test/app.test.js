@@ -187,11 +187,14 @@ test("leagues are created, joined and managed through the API", async () => {
   await post("/api/members", anna, { email: "cas@example.com" });
   const casCookie = (await signIn(CAS)).cookie;
 
-  expect((await post("/api/leagues", anna, { name: "Another" })).status).toBe(409);
+  // Anna is a site admin, so she may run more than one league.
+  expect((await post("/api/leagues", anna, { name: "Another" })).status).toBe(200);
   expect((await post("/api/leagues", ben, { name: "" })).status).toBe(400);
   expect((await post("/api/leagues", ben, { name: "Ben's", rounds: 99 })).status).toBe(400);
   const draft = await (await post("/api/leagues", ben, { name: "Ben's", rounds: 2 })).json();
   expect(draft).toMatchObject({ name: "Ben's", rounds: 2, status: "draft", canManage: true });
+  expect((await post("/api/leagues", ben, { name: "Ben's second" })).status).toBe(409);
+  expect((await (await visit(`${base}/api/home`, ben)).json()).canCreate).toBe(false);
   expect((await post(`/api/leagues/${draft.id}`, ben, { spotsPerRound: 3 })).status).toBe(200);
   // Site admins can manage any league.
   expect((await post(`/api/leagues/${draft.id}`, anna, { spotsPerRound: 4 })).status).toBe(200);
@@ -219,7 +222,7 @@ test("leagues are created, joined and managed through the API", async () => {
   expect(started.status).toBe("running");
   expect((await post(`/api/leagues/${draft.id}/delete`, ben)).status).toBe(409);
   const all = await (await visit(`${base}/api/admin/leagues`, anna)).json();
-  expect(all.leagues.map((league) => league.name).sort()).toEqual(["Ben's", "Friends"]);
+  expect(all.leagues.map((league) => league.name).sort()).toEqual(["Another", "Ben's", "Friends"]);
   expect((await post(`/api/leagues/${draft.id}/delete`, anna)).status).toBe(200);
   expect((await visit(`${base}/api/leagues/${id}`, anna)).status).toBe(200);
 });
