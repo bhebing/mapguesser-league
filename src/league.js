@@ -3,8 +3,6 @@ import { MAPS, pointNear } from "./maps.js";
 
 // Start points per spot. The first one with imagery is used, so the others are backups.
 const CANDIDATES_PER_SPOT = 6;
-// How far from a listed place a spot may start.
-const SPREAD_KM = 3;
 // Browsers look for imagery within this distance of a point.
 export const SEARCH_RADIUS_KM = 1;
 // Extra time for the guess to reach the server.
@@ -85,14 +83,18 @@ export function roundWindows(now, rounds, roundDays, from) {
   }));
 }
 
-function shuffle(items) {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
-}
+/** Places in random order, those with a bigger weight (bigger towns) more likely first. */
+const weightedShuffle = (places) =>
+  places
+    .map((place) => ({ place, key: Math.random() ** (1 / (place[2] ?? 1)) }))
+    .sort((a, b) => b.key - a.key)
+    .map(({ place }) => place);
+
+/** A map by id; a map that no longer exists falls back to World, so old leagues keep working. */
+const mapOf = (id) => MAPS[id] ?? MAPS.world;
+
+/** How a place is stored with a spot, and recognised in earlier rounds: "lat,lng". */
+const placeKey = ([lat, lng]) => `${lat},${lng}`;
 
 const isPoint = (value) =>
   Number.isFinite(value?.lat) &&
@@ -154,7 +156,9 @@ const newCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => CODE_LETTERS[n % CODE_LETTERS.length]).join("");
 
 /** The maps a league can use, for the settings form. */
-export const MAP_CHOICES = Object.entries(MAPS).map(([id, { name }]) => ({ id, name }));
+export const MAP_CHOICES = Object.entries(MAPS)
+  .map(([id, { name, group }]) => ({ id, name, group }))
+  .sort((a, b) => a.name.localeCompare(b.name));
 
 const statusOrder = { running: 0, waiting: 1, draft: 2, finished: 3 };
 
@@ -212,21 +216,21 @@ export function createLeagues(db, { now = Date.now } = {}) {
       .some(({ id }) => statusOf(roundsOf(id)) !== "finished");
 
   function drawSpots(league, roundId, usedPlaces) {
-    const { places } = MAPS[league.map];
+    const { places, spreadKm } = mapOf(league.map);
     const count = league.spots_per_round;
-    const shuffled = shuffle(places);
+    const shuffled = weightedShuffle(places);
     // Places that earlier rounds of the league did not use come first.
     const ordered = [
-      ...shuffled.filter((place) => !usedPlaces.has(place.join())),
-      ...shuffled.filter((place) => usedPlaces.has(place.join())),
+      ...shuffled.filter((place) => !usedPlaces.has(placeKey(place))),
+      ...shuffled.filter((place) => usedPlaces.has(placeKey(place))),
     ];
     const insert = db.query("INSERT INTO spot (round_id, number, place, candidates) VALUES (?, ?, ?, ?)");
     for (let i = 0; i < count; i++) {
       // Every candidate of the round is a different place, so spots within a round never repeat.
       const mine = ordered.filter((_, n) => n % count === i).slice(0, CANDIDATES_PER_SPOT);
-      const candidates = mine.map((place) => pointNear(place, SPREAD_KM));
-      insert.run(roundId, i + 1, mine[0].join(), JSON.stringify(candidates));
-      usedPlaces.add(mine[0].join());
+      const candidates = mine.map((place) => pointNear(place, spreadKm));
+      insert.run(roundId, i + 1, placeKey(mine[0]), JSON.stringify(candidates));
+      usedPlaces.add(placeKey(mine[0]));
     }
   }
 
@@ -384,7 +388,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
     return {
       id: league.id,
       ...settingsOf(league),
-      mapName: MAPS[league.map].name,
+      mapName: mapOf(league.map).name,
       status,
       owner: league.owner_id ? db.query("SELECT id, name FROM player WHERE id = ?").get(league.owner_id) : null,
       member,
@@ -411,7 +415,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
     return {
       id: league.id,
       ...settingsOf(league),
-      mapName: MAPS[league.map].name,
+      mapName: mapOf(league.map).name,
       status: statusOf(rounds),
       owner: owner?.name ?? null,
       firstOpensAt: rounds[0]?.opens_at ?? null,
@@ -437,7 +441,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
           return {
             id: league.id,
             name: league.name,
-            mapName: MAPS[league.map].name,
+            mapName: mapOf(league.map).name,
             status: statusOf(rounds),
             owner: league.owner_id === playerId,
             rounds: Math.max(league.rounds, rounds.length),
@@ -651,7 +655,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
             throw new GameError(400, "The distance does not match the guess");
           }
           if (submittedAt <= deadline(limit, guess.started_at, game.closes_at) + GRACE_MS) {
-            score = scoreFor(distance, MAPS[game.map].scaleKm);
+            score = scoreFor(distance, mapOf(game.map).scaleKm);
           }
         }
         db.query(

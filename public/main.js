@@ -404,7 +404,33 @@ function showForm(league) {
   const number = (name, min, max) => h("input", { type: "number", name, min, max, step: 1, required: true, value: String(values[name]) });
 
   const name = h("input", { name: "name", required: true, maxlength: 40, value: values.name, placeholder: "e.g. Friday friends" });
-  const mapSelect = h("select", { name: "map" }, home.maps.map((m) => h("option", { value: m.id, text: m.name, selected: m.id === values.map })));
+  const groups = [
+    ["regions", "World and continents"],
+    ["landmarks", "Famous places"],
+    ["countries", "Countries"],
+  ];
+  const mapSelect = h(
+    "select",
+    { name: "map" },
+    groups.map(([group, label]) =>
+      h(
+        "optgroup",
+        { label },
+        home.maps
+          .filter((m) => m.group === group)
+          // World first, then the rest by name.
+          .sort((a, b) => (b.id === "world") - (a.id === "world"))
+          .map((m) => h("option", { value: m.id, text: m.name, selected: m.id === values.map })),
+      ),
+    ),
+  );
+  const credit = h(
+    "small",
+    {},
+    "Places: ",
+    h("a", { href: "https://www.geonames.org", target: "_blank", rel: "noopener", text: "GeoNames" }),
+    " (CC BY 4.0), checked for Street View.",
+  );
   const days = h(
     "select",
     { name: "roundDays" },
@@ -486,7 +512,7 @@ function showForm(league) {
       },
     },
     field("Name", name),
-    field("Map", mapSelect),
+    h("label", { class: "field" }, h("span", { text: "Map" }), mapSelect, credit),
     h(
       "div",
       { class: "row" },
