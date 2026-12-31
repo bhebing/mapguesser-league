@@ -152,3 +152,9 @@ fieldset { display: flex; flex-direction: column; gap: 10px; border: 1px solid #
 .preset { padding: 6px 12px; background: white; border: 1px solid #d5dbe1; border-radius: 16px; }
 .preset.selected { color: white; background: #1a56b0; border-color: #1a56b0; }
 .settings .buttons { justify-content: flex-start; align-items: center; }
+
+/* Round recap */
+.tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.tabs button { padding: 6px 12px; border: 1px solid #c4ccd4; border-radius: 6px; background: white; }
+.tabs button[aria-pressed="true"] { background: #1a73e8; border-color: #1a73e8; color: white; }
+.recap-map { flex-shrink: 0; width: min(900px, 100%); height: min(60vh, 520px); border-radius: 8px; }

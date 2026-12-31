@@ -235,3 +235,12 @@ test("with live files, public files are read from disk on each request", async (
   expect((await fetch(`http://localhost:${live.port}/src/app.js`)).status).toBe(404);
   live.stop(true);
 });
+
+test("the recap of a round waits until it has closed", async () => {
+  const id = await friendsLeague();
+  const anna = (await signIn(ANNA)).cookie;
+  const recap = await visit(`${base}/api/leagues/${id}/rounds/1`, anna);
+  expect(recap.status).toBe(409);
+  expect((await visit(`${base}/api/leagues/${id}/rounds/x`, anna)).status).toBe(404);
+  expect((await visit(`${base}/api/leagues/${id}/rounds/1`)).status).toBe(401);
+});

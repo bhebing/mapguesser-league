@@ -74,6 +74,10 @@ rounds follow each other. Players join with the league's
 join link until the last round opens; only invited players can use it.
 
 Standings count the total points of the closed rounds; round wins break ties.
+Once a round has closed, its recap shows every spot on a map with everyone's
+pins, and the league page shows statistics per player: points per spot, best
+and worst guess, and the longest run of round wins. Nothing is shown about a
+round while it is open, so nobody learns a spot before playing it.
 The owner can make a new join link, remove members (their results stay) and
 restart the open round, which throws away its spots and games and draws new
 ones.

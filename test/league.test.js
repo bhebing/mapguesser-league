@@ -494,3 +494,62 @@ test("restarting a round gives everyone new spots and a new attempt, and keeps e
   clock = MIDNIGHT + 3 * DAY;
   expect(() => leagues.restartRound(anna, id)).toThrow("No round is open");
 });
+
+test("the recap of a closed round shows the answer and everyone's pins", () => {
+  const id = league({ rounds: 2, spotsPerRound: 2 });
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number, candidates } = leagues.currentSpot(anna.id, gameId);
+  const answer = { lat: candidates[0].lat + 0.001, lng: candidates[0].lng };
+  leagues.startSpot(anna.id, gameId, { number, candidate: 0, answer });
+  leagues.submitGuess(anna.id, gameId, { number, pin: answer, distance: 0 });
+  play(ben, id, { spots: 2, misses: 1 });
+
+  // Not while the round is open, and only for members and admins.
+  expect(() => leagues.recap(anna, id, 1)).toThrow("when the round has closed");
+  clock = MIDNIGHT + DAY + HOUR;
+  expect(() => leagues.recap(cas, id, 1)).toThrow("Unknown league");
+  expect(() => leagues.recap(anna, id, 2)).toThrow("when the round has closed");
+  expect(() => leagues.recap(anna, id, 9)).toThrow("Unknown round");
+
+  const recap = leagues.recap(admin, id, 1);
+  expect(recap).toMatchObject({ leagueId: id, leagueName: "Friends", number: 1 });
+  expect(recap.spots).toHaveLength(2);
+  const [first, second] = recap.spots;
+  expect(first.answer).toEqual(answer);
+  expect(first.guesses.map((guess) => [guess.name, guess.score, guess.pin === null])).toEqual([
+    ["anna", 5000, false],
+    ["ben", 0, true],
+  ]);
+  // Anna did not play spot 2, and Ben's start point stands in for the answer.
+  expect(second.guesses.map((guess) => guess.name)).toEqual(["ben"]);
+  expect(second.answer).toEqual(second.guesses[0].pin);
+});
+
+test("an answer far from the start point is not stored", () => {
+  const id = league();
+  const { id: gameId } = leagues.openGame(anna, id);
+  const { number, candidates } = leagues.currentSpot(anna.id, gameId);
+  leagues.startSpot(anna.id, gameId, { number, candidate: 0, answer: FAR });
+  leagues.submitGuess(anna.id, gameId, { number, pin: candidates[0], distance: 0 });
+  clock = MIDNIGHT + DAY + HOUR;
+  expect(leagues.recap(anna, id, 1).spots[0].answer).toEqual(candidates[0]);
+});
+
+test("statistics show averages, best and worst guesses and win streaks over closed rounds", () => {
+  const id = league({ rounds: 3, spotsPerRound: 2 });
+  play(anna, id, { spots: 2 });
+  play(ben, id, { spots: 2, misses: 1 });
+  clock += DAY;
+  play(anna, id, { spots: 2 });
+  play(ben, id, { spots: 2, misses: 2 });
+  clock += DAY;
+  play(ben, id, { spots: 2 });
+  // The open third round does not count yet.
+  expect(leagues.view(anna, id).statistics).toMatchObject([
+    { name: "anna", spots: 4, average: 5000, streak: 2, best: { distance: 0, round: 1 } },
+    { name: "ben", spots: 4, average: 1250, streak: 0, worst: { distance: null, round: 1 } },
+  ]);
+  clock += DAY;
+  const ben3 = leagues.view(anna, id).statistics.find((row) => row.name === "ben");
+  expect(ben3).toMatchObject({ spots: 6, average: 2500, streak: 1 });
+});

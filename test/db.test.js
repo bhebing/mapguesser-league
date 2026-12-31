@@ -105,7 +105,7 @@ test("migration 4 turns days into rounds of a finished league, with everyone as 
   `);
   old.close();
 
-  const db = openDatabase(path);
+  const db = openDatabase(path, MIGRATIONS.slice(0, 2));
   expect(version(db)).toBe(4);
   expect(db.query("SELECT id, number, opens_at FROM round ORDER BY number").all()).toEqual([
     { id: 5, number: 1, opens_at: 1000 },
@@ -138,4 +138,22 @@ test("migration 4 drops a league that never had a day", () => {
   old.exec("INSERT INTO league (id, name, map, moving, zooming, seconds_per_spot) VALUES (1, 'Friends league', 'world', 1, 1, 60)");
   old.close();
   expect(openDatabase(path).query("SELECT COUNT(*) AS n FROM league").get().n).toBe(0);
+});
+
+test("migration 5 keeps guesses and adds where the answer was", () => {
+  const path = dbPath();
+  const old = openDatabase(path, MIGRATIONS.slice(0, 2));
+  old.exec(`
+    INSERT INTO player (id, google_id, email, name) VALUES (1, 'g1', 'a@example.com', 'Anna');
+    INSERT INTO league (id, name, map, moving, zooming, seconds_per_spot, created_at) VALUES (1, 'L', 'world', 1, 1, 60, 0);
+    INSERT INTO round (id, league_id, number, opens_at, closes_at) VALUES (1, 1, 1, 0, 10);
+    INSERT INTO game (id, round_id, player_id, created_at) VALUES ('g', 1, 1, 0);
+    INSERT INTO guess (game_id, number, candidate, started_at, score) VALUES ('g', 1, 0, 1, 4000);
+  `);
+  old.close();
+  const db = openDatabase(path);
+  expect(version(db)).toBe(5);
+  expect(db.query("SELECT score, answer_lat, answer_lng FROM guess").all()).toEqual([
+    { score: 4000, answer_lat: null, answer_lng: null },
+  ]);
 });

@@ -18,8 +18,8 @@ let game = null; // { id, league, onExit }
 let spot = null; // { number, answer, pano, pin, deadline, phase }
 let countdown;
 
-/** Loads Google Maps once; every load counts towards the quota, so only when playing. */
-function loadGoogleMaps(mapsKey) {
+/** Loads Google Maps once (also for the round recap); every load counts towards the quota, so only when playing. */
+export function loadGoogleMaps(mapsKey) {
   if (window.google?.maps?.Map) return;
   return new Promise((resolve, reject) => {
     window.onMapsLoaded = resolve;
@@ -201,7 +201,11 @@ async function playSpot() {
     $("#round").textContent = `Spot ${number} of ${of}`;
     const found = await findSpot(candidates);
     // After a reload the clock of a started spot has kept running.
-    const { remainingMs } = await api(`games/${game.id}/start`, { number, candidate: found.candidate });
+    const { remainingMs } = await api(`games/${game.id}/start`, {
+      number,
+      candidate: found.candidate,
+      answer: found.answer,
+    });
     if (game !== current) return;
 
     spot = { number, of, ...found, pin: null, phase: "guessing" };

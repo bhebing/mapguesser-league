@@ -1,6 +1,7 @@
 // The screens around the game: my leagues, a league, its settings, joining.
-// The address says which screen: /, /?league=3, /?league=3&edit, /?new, /?join=CODE.
-import { play } from "/play.js";
+// The address says which screen: /, /?league=3, /?league=3&edit,
+// /?league=3&round=2 (recap), /?new, /?join=CODE.
+import { loadGoogleMaps, play } from "/play.js";
 import {
   $,
   api,
@@ -116,6 +117,9 @@ async function render() {
     if (params.has("new")) return showForm(null);
     if (params.has("league")) {
       const league = await api(`leagues/${encodeURIComponent(params.get("league"))}`);
+      if (params.has("round")) {
+        return showRecap(await api(`leagues/${league.id}/rounds/${encodeURIComponent(params.get("round"))}`));
+      }
       return params.has("edit") ? showForm(league) : showLeague(league);
     }
     showHome();
@@ -241,6 +245,20 @@ function roundTables(league) {
       ),
     );
   }
+  if (league.statistics.length > 0) {
+    const guessText = (guess) =>
+      guess === null ? "" : `${guess.distance === null ? "No pin" : formatKm(guess.distance)} (round ${guess.round})`;
+    tables.push(
+      table(
+        "Statistics",
+        ["Player", "Per spot", "Best guess", "Worst guess", "Win streak"],
+        league.statistics.map((entry) => ({
+          me: isMe(entry),
+          cells: [entry.name, formatPoints(entry.average), guessText(entry.best), guessText(entry.worst), entry.streak],
+        })),
+      ),
+    );
+  }
   const history = league.history.map((closed, i) =>
     h(
       "details",
@@ -248,17 +266,95 @@ function roundTables(league) {
       h("summary", { text: `Round ${closed.number} · ${formatDay(closed.opensAt)}` }),
       closed.ranking.length === 0
         ? h("p", { class: "muted", text: "Nobody played this round." })
-        : table(
+        : [link(`/?league=${league.id}&round=${closed.number}`, "Recap: everyone's pins on the map"), table(
             "",
             ["Player", "Time", "Points"],
             closed.ranking.map((entry) => ({
               me: isMe(entry),
               cells: [`${entry.winner ? "🏆 " : ""}${entry.name}`, formatSeconds(entry.seconds), formatPoints(entry.total)],
             })),
-          ),
+          )],
     ),
   );
   return [h("div", { class: "tables" }, tables), history.length > 0 && h("section", { class: "history" }, h("h2", { text: "Earlier rounds" }), history)];
+}
+
+// --- Round recap ---
+
+/** A closed round, spot by spot: everyone's pins and the answer on a map. */
+async function showRecap(recap) {
+  const mapBox = h("div", { class: "recap-map" });
+  const results = h("div", { class: "recap-results" });
+  const tabs = recap.spots.map((spot, i) =>
+    h("button", { type: "button", text: `Spot ${spot.number}`, onclick: () => showSpot(i) }),
+  );
+  show(
+    link(`/?league=${recap.leagueId}`, `← ${recap.leagueName}`, { class: "back" }),
+    h("h1", { text: `Round ${recap.number}` }),
+    h("p", { class: "muted", text: formatDay(recap.opensAt) }),
+    h("div", { class: "tabs", role: "group", "aria-label": "Spots" }, tabs),
+    mapBox,
+    results,
+  );
+
+  let map;
+  let shapes = [];
+  try {
+    await loadGoogleMaps(home.mapsKey);
+    map = new google.maps.Map(mapBox, {
+      center: { lat: 20, lng: 0 },
+      zoom: 2,
+      clickableIcons: false,
+      streetViewControl: false,
+      mapTypeControl: false,
+      fullscreenControl: false,
+    });
+  } catch (error) {
+    console.error(error);
+    mapBox.replaceWith(message("Could not load the map."));
+  }
+
+  function showSpot(index) {
+    const spot = recap.spots[index];
+    tabs.forEach((tab, i) => tab.setAttribute("aria-pressed", String(i === index)));
+    results.replaceChildren(
+      spot.guesses.length === 0
+        ? h("p", { class: "muted", text: "Nobody played this spot." })
+        : table(
+            "",
+            ["Player", "Distance", "Points"],
+            spot.guesses.map((guess) => ({
+              me: guess.playerId === home.player.id,
+              cells: [guess.name, guess.distance === null ? "No pin" : formatKm(guess.distance), formatPoints(guess.score)],
+            })),
+          ),
+    );
+    if (!map) return;
+    for (const shape of shapes) shape.setMap(null);
+    shapes = [new google.maps.Marker({ map, position: spot.answer, label: "★", title: "The spot", zIndex: 1000 })];
+    const bounds = new google.maps.LatLngBounds(spot.answer, spot.answer);
+    for (const guess of spot.guesses.filter((g) => g.pin)) {
+      const mine = guess.playerId === home.player.id;
+      shapes.push(
+        new google.maps.Marker({ map, position: guess.pin, label: guess.name.slice(0, 1).toUpperCase(), title: guess.name }),
+        new google.maps.Polyline({
+          map,
+          path: [guess.pin, spot.answer],
+          strokeColor: mine ? "#1a73e8" : "#5f6368",
+          strokeOpacity: mine ? 1 : 0.7,
+          strokeWeight: mine ? 3 : 2,
+        }),
+      );
+      bounds.extend(guess.pin);
+    }
+    if (shapes.length === 1) {
+      map.setCenter(spot.answer);
+      map.setZoom(5);
+    } else {
+      map.fitBounds(bounds, 40);
+    }
+  }
+  if (recap.spots.length > 0) showSpot(0);
 }
 
 function manage(league) {

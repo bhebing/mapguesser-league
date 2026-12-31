@@ -375,6 +375,93 @@ export function createLeagues(db, { now = Date.now } = {}) {
     };
   }
 
+  /**
+   * Per player, over the closed rounds: average points per spot, best and worst
+   * guess, and the longest run of round wins. Players without a guess are left out.
+   */
+  function statistics(league, closed) {
+    const rows = new Map();
+    const rowOf = (playerId, name) => {
+      if (!rows.has(playerId)) {
+        rows.set(playerId, { playerId, name, spots: 0, points: 0, best: null, worst: null, streak: 0, run: 0 });
+      }
+      return rows.get(playerId);
+    };
+    // Oldest round first, for the streaks.
+    for (const round of [...closed].reverse()) {
+      const guesses = db
+        .query(
+          `SELECT game.player_id AS playerId, player.name, guess.distance_km AS distance, guess.score
+           FROM guess JOIN game ON game.id = guess.game_id JOIN player ON player.id = game.player_id
+           WHERE game.round_id = ? AND guess.submitted_at IS NOT NULL`,
+        )
+        .all(round.id);
+      for (const { playerId, name, distance, score } of guesses) {
+        const row = rowOf(playerId, name);
+        row.spots += 1;
+        row.points += score;
+        // A spot without a pin counts as the worst guess, not as a distance.
+        const guess = { distance, score, round: round.number };
+        if (distance !== null && (row.best === null || distance < row.best.distance)) row.best = guess;
+        if (row.worst === null || (row.worst.distance !== null && (distance === null || distance > row.worst.distance))) {
+          row.worst = guess;
+        }
+      }
+      const winners = new Set(round.ranking.filter((entry) => entry.winner).map((entry) => entry.playerId));
+      for (const row of rows.values()) {
+        row.run = winners.has(row.playerId) ? row.run + 1 : 0;
+        row.streak = Math.max(row.streak, row.run);
+      }
+    }
+    return [...rows.values()]
+      .map(({ run, points, ...row }) => ({ ...row, average: Math.round(points / row.spots) }))
+      .sort((a, b) => b.average - a.average || a.name.localeCompare(b.name));
+  }
+
+  /** A closed round, spot by spot: the answer and everyone's pins. */
+  function recap(league, number) {
+    const round = db.query("SELECT * FROM round WHERE league_id = ? AND number = ?").get(league.id, number);
+    if (!round) throw new GameError(404, "Unknown round");
+    // Before then the pins would give the spots away.
+    if (now() < round.closes_at) throw new GameError(409, "The recap is shown when the round has closed");
+    const spots = db.query("SELECT number, candidates FROM spot WHERE round_id = ? ORDER BY number").all(round.id);
+    const guesses = db
+      .query(
+        `SELECT guess.*, game.player_id AS playerId, player.name FROM guess
+         JOIN game ON game.id = guess.game_id JOIN player ON player.id = game.player_id
+         WHERE game.round_id = ? AND guess.submitted_at IS NOT NULL`,
+      )
+      .all(round.id);
+    return {
+      leagueId: league.id,
+      leagueName: league.name,
+      number: round.number,
+      opensAt: round.opens_at,
+      spots: spots.map(({ number: spotNumber, candidates }) => {
+        const points = JSON.parse(candidates);
+        const mine = guesses.filter((guess) => guess.number === spotNumber);
+        // Everyone gets the same imagery; spots from before it was stored use the start point.
+        const stored = mine.find((guess) => guess.answer_lat !== null);
+        const answer = stored
+          ? { lat: stored.answer_lat, lng: stored.answer_lng }
+          : points[mine[0]?.candidate ?? 0];
+        return {
+          number: spotNumber,
+          answer,
+          guesses: mine
+            .map((guess) => ({
+              playerId: guess.playerId,
+              name: guess.name,
+              pin: guess.lat === null ? null : { lat: guess.lat, lng: guess.lng },
+              distance: guess.distance_km,
+              score: guess.score,
+            }))
+            .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)),
+        };
+      }),
+    };
+  }
+
   function view(actor, league) {
     const rounds = roundsOf(league.id);
     const status = statusOf(rounds);
@@ -383,7 +470,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
     const canManage = actor.admin || league.owner_id === actor.id;
     const closed = rounds
       .filter((round) => round.closes_at <= now())
-      .map((round) => ({ number: round.number, opensAt: round.opens_at, ranking: ranking(league, round) }))
+      .map((round) => ({ id: round.id, number: round.number, opensAt: round.opens_at, ranking: ranking(league, round) }))
       .reverse();
     const table = standings(league.id, closed);
     return {
@@ -402,8 +489,9 @@ export function createLeagues(db, { now = Date.now } = {}) {
       firstOpensAt: rounds[0]?.opens_at ?? null,
       lastClosesAt: rounds.at(-1)?.closes_at ?? null,
       openRound: open && member ? openRoundView(league, open, actor.id) : null,
-      history: closed,
+      history: closed.map(({ id, ...round }) => round),
       standings: table,
+      statistics: statistics(league, closed),
       winner: status === "finished" && table[0]?.points > 0 ? table[0] : null,
     };
   }
@@ -493,6 +581,7 @@ export function createLeagues(db, { now = Date.now } = {}) {
     },
 
     view: (actor, leagueId) => view(actor, visibleLeague(actor, leagueId)),
+    recap: (actor, leagueId, number) => recap(visibleLeague(actor, leagueId), number),
 
     /** Changes the settings, as long as the league has not started. */
     update(actor, leagueId, input) {
@@ -618,17 +707,22 @@ export function createLeagues(db, { now = Date.now } = {}) {
     },
 
     /** Starts the clock, once the player can see the spot. Repeating it does not reset the clock. */
-    startSpot(playerId, gameId, { number, candidate } = {}) {
+    /** `answer` is where the Street View imagery was found, near the candidate. */
+    startSpot(playerId, gameId, { number, candidate, answer } = {}) {
       const game = getOpenGame(gameId, playerId);
       if (number !== nextNumber(gameId)) throw new GameError(409, "This is not the current spot");
-      if (!Number.isInteger(candidate) || !Object.hasOwn(candidatesFor(game, number), candidate)) {
+      const candidates = candidatesFor(game, number);
+      if (!Number.isInteger(candidate) || !Object.hasOwn(candidates, candidate)) {
         throw new GameError(400, "Invalid start point");
       }
+      // Imagery is searched within 1 km of the candidate; anything else is ignored.
+      const found = isPoint(answer) && distanceKm(answer, candidates[candidate]) < 2 ? answer : null;
       db.query(
-        `INSERT INTO guess (game_id, number, candidate, started_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT (game_id, number) DO UPDATE SET candidate = excluded.candidate`,
-      ).run(gameId, number, candidate, now());
+        `INSERT INTO guess (game_id, number, candidate, started_at, answer_lat, answer_lng)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT (game_id, number) DO UPDATE SET candidate = excluded.candidate,
+           answer_lat = excluded.answer_lat, answer_lng = excluded.answer_lng`,
+      ).run(gameId, number, candidate, now(), found?.lat ?? null, found?.lng ?? null);
       if (game.seconds_per_spot === null) return { remainingMs: null };
       const end = deadline(game.seconds_per_spot, getGuess(gameId, number).started_at, game.closes_at);
       return { remainingMs: Math.max(0, end - now()) };

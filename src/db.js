@@ -113,6 +113,14 @@ export const MIGRATIONS = [
         SELECT league.id, player.id, league.created_at FROM league, player;
     `);
   },
+
+  // 5: where the player's Street View was, for the round recap. Empty for
+  // spots played before; the recap then uses the start point.
+  (db) =>
+    db.exec(`
+      ALTER TABLE guess ADD COLUMN answer_lat REAL;
+      ALTER TABLE guess ADD COLUMN answer_lng REAL;
+    `),
 ];
 
 export function openDatabase(path, migrations = MIGRATIONS) {

@@ -1,6 +1,6 @@
 # Phase 5: leagues that players start
 
-Agreed plan, December 2026. Phase 5a is built; 5b and 5c are next.
+Agreed plan, December 2026. Phases 5a, 5b and 5c are built.
 
 ## Goal
 

@@ -150,6 +150,11 @@ export function createApp({ leagues, players, auth, mapsKey, baseUrl, liveFiles 
       "/api/leagues/:id/restart": {
         POST: api(({ player, params }) => leagues.restartRound(player, leagueId(params))),
       },
+      "/api/leagues/:id/rounds/:number": {
+        GET: api(({ player, params }) =>
+          leagues.recap(player, leagueId(params), leagueId({ id: params.number })),
+        ),
+      },
       "/api/leagues/:id/games": { POST: api(({ player, params }) => leagues.openGame(player, leagueId(params))) },
       "/api/join/:code": {
         GET: api(({ player, params }) => leagues.invitation(player, params.code)),
